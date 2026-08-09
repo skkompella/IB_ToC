@@ -1,0 +1,29 @@
+# Virtual environment
+IB_env/
+
+# Datasets (downloadable via torchvision)
+data/cifar-10-python.tar.gz
+data/cifar-10-batches-py/
+data/imagenette*/
+
+# Trained model weights (regenerable; large)
+checkpoints/
+*.pt
+*.pth
+
+# Experiment tracking
+wandb/
+results/logs/
+
+# Paper draft
+*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+*.swp
