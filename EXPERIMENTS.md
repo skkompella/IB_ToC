@@ -859,3 +859,13 @@ is decisive: A 95.0 vs B 23.3 at −20 dB. A−B gap ordering across datasets:
 EuroSAT 1.9 < RESISC45 ~5.5 < RadioML 5.9 — reconstruction's cost scales
 with task granularity. CSV:
 `results/tier1/eurosat_systemB_frzdec/eval_B_eurosat_C128_beta0.01_lam1.0_val.csv`.
+
+## 24. RESISC45 System B frozen-decoder rerun (2026-09-09) — B matrix job 2
+
+Honest rerun of the co-adapted §21 run (plain pretrain, frzdec, no KD, same
+augment set). Best val **87.5%** at ∞ — 0.6 pp ABOVE the co-adapted 86.9,
+i.e. the private code bought nothing on RESISC45. Probes: recon MSE 0.008,
+teacher-on-x_hat 40.0% (vs 2.4% co-adapted — legible now), B-clf-on-clean
+58.7% (vs 4.6%). Honest A−B gap at ∞: 92.4 − 87.5 = **4.9 pp**.
+Updated gap ordering: EuroSAT 1.9 < RESISC45 4.9 < RadioML 5.9.
+Ckpt: `joint_nohead_B_resisc45_C128_beta0.01_lam1.0_frzdec.pt`.
