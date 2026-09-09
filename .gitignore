@@ -27,3 +27,12 @@ __pycache__/
 # OS / editor
 .DS_Store
 *.swp
+
+# New dataset payloads (downloadable / regenerable via data/*.py + prepare scripts)
+data/MSTAR/
+data/MSTAR_mirror.zip
+data/NWPU-RESISC45/
+data/NWPU-RESISC45.zip
+data/eurosat/
+data/radioml/
+data/imagenette2-160.tgz
