@@ -1,0 +1,23 @@
+# Final winners manifest — consumed by run_final_test_eval.sh
+# Format: <tag> <C>    (one operating point per line; '#' comments ignored)
+#
+# Selection criterion (val split, 2026-08-15, Tier-3 COMPLETE): highest MEAN
+# accuracy over the 10-point SNR sweep, preferring runs that dominate the
+# betashock baseline at every point. Ranking from eval/aggregate_results.py.
+#
+#   C=4    snrext15           mean 79.27  (inf 88.0, -20 22.2)  combo15 loses (79.19): KD adds nothing at C=4
+#   C=8    kd1.0T4_snrext15   mean 81.42  (inf 88.7, -20 22.8)  combo beats kd alone (81.36)
+#   C=16   kd1.0T4_snrext20   mean 83.97  (inf 89.1, -20 40.0)  anomaly resolved: -20 floor works with KD
+#   C=32   kd1.0T4_snrext20   mean 86.36  (inf 89.1, -20 62.2)
+#   C=64   kd1.0T4_snrext20   mean 88.16  (inf 89.1, -20 79.9)  matches baseline-C128 -20 dB at half rate
+#   C=128  kd1.0T4_snrext20   mean 89.22  (inf 89.4, -20 87.5)  dominates baseline everywhere
+#
+# Ceiling caveat: kd1.0T2 C=128 holds the best single point (inf 89.92, mean
+# 88.90). If the paper needs a max-ceiling operating point, add "kd1.0T2 128"
+# as a seventh line before running the test eval.
+snrext15 4
+kd1.0T4_snrext15 8
+kd1.0T4_snrext20 16
+kd1.0T4_snrext20 32
+kd1.0T4_snrext20 64
+kd1.0T4_snrext20 128

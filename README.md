@@ -190,6 +190,38 @@ Single operating point (optionally under channel noise):
 python3 runtime/demo.py --mode single --B_avail 512 --snr_db 0 --split val
 ```
 
+### LEO-pass demo — 2-D (C, K) adaptation with MRC repetition
+
+`runtime/leo_demo.py` simulates a low-Earth-orbit satellite pass (SNR follows
+the slant-range profile: worst at the horizon, best at zenith) and adds a
+second adaptation knob: the latent can be transmitted **K times** and the
+receiver averages the noisy copies before classifying (maximum-ratio
+combining, +10·log10(K) dB effective SNR). Each timestep the policy picks the
+**(C, K)** pair maximizing predicted accuracy subject to `16·C·K ≤ B_avail`,
+using the measured accuracy-vs-SNR curves; the reported accuracy is measured
+by real inference on the val split.
+
+Plain English on `B_avail`: it is the per-image transmit budget — how many
+channel uses (real-valued symbols) the radio may spend on one image before the
+next one arrives (physically, the available time × bandwidth product). One
+transmission of a width-C latent costs C×4×4 = 16·C symbols, so `B_avail=512`
+affords C=32 sent once, C=8 sent 4×, or C=4 sent 8× — the policy chooses the
+split that classifies best at the current SNR. In deep noise, repeating a
+narrow latent beats sending a wide one once; at moderate SNR the rule reduces
+to the 1-D "widest that fits."
+
+```bash
+python3 runtime/leo_demo.py                     # headline: EuroSAT, B_avail=512
+python3 runtime/leo_demo.py --jam_window 240 360 --jam_depth_db 15 \
+    --fig_path results/plots/fig_leo_pass_demo_jam.png   # jamming companion
+```
+
+Outputs: per-step CSV in `results/leo_pass/` and a three-panel figure
+(`results/plots/fig_leo_pass_demo.png`): link state, selected (C, K), and
+measured accuracy vs the 1-D max-C and fixed-C baselines. The MRC receiver is
+also available in the evaluator: `eval/snr_sweep.py --n_realizations K
+--combine mrc`.
+
 Programmatic use:
 
 ```python

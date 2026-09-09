@@ -1,0 +1,49 @@
+study,C,snr_db,K,receiver,accuracy_pct,bandwidth_symbols,notes
+train_floor,4,-20,1,single,27.4,64,retrained with snr_db_min=-20 (kd1.0T2_snrext20)
+train_floor,8,-20,1,single,20.4,128,retrained with snr_db_min=-20 (kd1.0T2_snrext20)
+train_floor,16,-20,1,single,45.3,256,retrained with snr_db_min=-20 (kd1.0T2_snrext20)
+train_floor,4,inf,1,single,96.2,64,retrained with snr_db_min=-20
+train_floor,8,inf,1,single,96.6,128,retrained with snr_db_min=-20
+train_floor,16,inf,1,single,96.6,256,retrained with snr_db_min=-20
+baseline15,4,-20,1,single,21.4,64,kd1.0T2_snrext15 (rate-sweep winner)
+baseline15,8,-20,1,single,23.9,128,kd1.0T2_snrext15
+baseline15,16,-20,1,single,40.1,256,kd1.0T2_snrext15
+repetition,4,-20,1,logit_avg,21.3,64,snrext15 ckpt; K=1 rerun (noise-draw variance vs 21.4)
+repetition,4,-20,4,logit_avg,24.5,256,
+repetition,4,-20,16,logit_avg,24.4,1024,plateau: expected-logit ceiling
+repetition,8,-20,1,logit_avg,24.9,128,
+repetition,8,-20,4,logit_avg,21.4,512,DEGRADES: expected logits confidently wrong
+repetition,8,-20,16,logit_avg,16.4,2048,below K=1
+repetition,16,-20,1,logit_avg,42.4,256,
+repetition,16,-20,4,logit_avg,57.5,1024,
+repetition,16,-20,16,logit_avg,72.0,4096,gain but capped at expected-logit ceiling
+repetition,4,-10,1,logit_avg,75.0,64,
+repetition,4,-10,4,logit_avg,94.6,256,
+repetition,4,-10,16,logit_avg,96.0,1024,
+repetition,8,-10,1,logit_avg,91.2,128,
+repetition,8,-10,4,logit_avg,96.7,512,
+repetition,8,-10,16,logit_avg,96.9,2048,
+repetition,16,-10,1,logit_avg,96.3,256,
+repetition,16,-10,4,logit_avg,96.7,1024,
+repetition,16,-10,16,logit_avg,96.7,4096,
+repetition,4,-20,1,mrc,21.9,64,MRC = mean of K received latents before classifier
+repetition,4,-20,4,mrc,49.6,256,
+repetition,4,-20,16,mrc,86.5,1024,iso-bandwidth with C=64 K=1 (87.7)
+repetition,8,-20,1,mrc,24.9,128,
+repetition,8,-20,4,mrc,64.2,512,
+repetition,8,-20,16,mrc,95.9,2048,iso-bandwidth with C=128 K=1 (95.0)
+repetition,16,-20,1,mrc,40.9,256,
+repetition,16,-20,4,mrc,86.8,1024,iso-bandwidth with C=64 K=1 (87.7)
+repetition,16,-20,16,mrc,96.7,4096,
+repetition,4,-10,1,mrc,75.3,64,
+repetition,4,-10,4,mrc,95.7,256,
+repetition,4,-10,16,mrc,96.0,1024,
+repetition,8,-10,1,mrc,91.2,128,
+repetition,8,-10,4,mrc,96.9,512,
+repetition,8,-10,16,mrc,97.0,2048,
+repetition,16,-10,1,mrc,96.3,256,
+repetition,16,-10,4,mrc,96.8,1024,
+repetition,16,-10,16,mrc,96.7,4096,
+falsification,8,-8,1,single,95.75,128,single-shot at MRC(-20 K=16) effective SNR; MRC observed 95.9
+falsification,8,-14,1,single,63.56,128,single-shot at MRC(-20 K=4) effective SNR; MRC observed 64.2
+falsification,8,-4,1,single,96.77,128,single-shot at MRC(-10 K=4) effective SNR; MRC observed 96.9
