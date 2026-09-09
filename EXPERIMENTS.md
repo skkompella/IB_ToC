@@ -844,3 +844,18 @@ needed. A-vs-B (honest): 94.2 vs 88.3 at ∞ (−5.9 pp), 93.0 vs 52.0 at
 −10 dB (−41 pp). Artifacts:
 `checkpoints/joint_nohead_B_radioml_C32_beta0.01_lam1.0_frzdec.pt`,
 `results/tier1/radioml_systemB_frzdec/eval_B_radioml_C32_beta0.01_lam1.0_val.csv`.
+
+## 23. EuroSAT System B, frozen decoder (2026-09-09) — B matrix job 1
+
+C=128, plain pretrain, frzdec, no KD (`run_systemB_matrix.sh` job 1; sweep
+run separately on CPU). Val: −20: 23.3, −10: 80.3, −3: 94.6, 0: 95.0,
+∞: **95.2** (System A winner: 95.0 / 96.8 / 96.9 / 97.0 / 97.1).
+Probes: recon MSE 0.009, teacher-on-x_hat 32.8% (teacher blur-brittleness;
+frozen decoder precludes decoder-side code), B-clf-on-clean 65.4%.
+Findings: (i) mildest honest A−B gap of the campaign (1.9 pp at ∞) —
+consistent with coarse-task/roomy-latent; (ii) PSNR tracks channel SNR
+(16.4 → 20.7 dB), the signature of genuine reconstruction; (iii) noise gap
+is decisive: A 95.0 vs B 23.3 at −20 dB. A−B gap ordering across datasets:
+EuroSAT 1.9 < RESISC45 ~5.5 < RadioML 5.9 — reconstruction's cost scales
+with task granularity. CSV:
+`results/tier1/eurosat_systemB_frzdec/eval_B_eurosat_C128_beta0.01_lam1.0_val.csv`.
