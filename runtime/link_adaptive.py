@@ -2,18 +2,34 @@
 """Link-adaptive task-oriented communication runtime (System A).
 
 Given a per-transmission bandwidth budget ``B_avail`` (number of channel
-symbols available), the transmitter picks the largest bottleneck width C whose
-power-normalized latent fits the budget, encodes the image, sends the latent
-over the AWGN channel, and the receiver classifies the noisy latent.
+symbols available), the transmitter picks an operating point from the trained
+bottleneck library, encodes the image, transmits the latent over the AWGN
+channel, and the receiver classifies the noisy latent.
 
-The latent is [C, H_z, W_z] = [C, 4, 4], so it occupies ``C * 16`` real channel
-symbols. The link-state monitor selects::
+The latent is [C, H_z, W_z] = [C, 4, 4], so one transmission occupies
+``C * 16`` real channel symbols. Two selection policies are provided:
+
+1-D (``LinkStateMonitor``): widest latent that fits the budget::
 
     C* = max{ C in SUPPORTED_C : C * 16 <= B_avail }
+
+2-D (``CKPolicy``): jointly picks a width C *and* a repetition count K — the
+latent is transmitted K times over independent AWGN draws and the receiver
+averages the K noisy latents before classifying (maximum-ratio combining,
++10*log10(K) dB effective SNR — validated in
+results/eurosat_deepnoise_receiver_study.csv)::
+
+    (C*, K*) = argmax{ predicted_acc(C, snr + 10log10 K) : C * 16 * K <= B_avail }
+
+where predicted_acc interpolates the measured K=1 accuracy-vs-SNR val curves
+(``AccuracyTable``). In deep noise the 2-D policy trades width for repetition
+gain; at moderate SNR it reduces to the 1-D rule.
 
 This module is pure inference glue over the already-trained, self-contained
 System-A checkpoints (one per C) and adds NO new model / training / data code.
 """
+import csv
+import math
 import os
 import sys
 
@@ -53,6 +69,131 @@ except Exception:  # pragma: no cover - slim-env fallback
 LATENT_POSITIONS = 16  # H_z * W_z = 4 * 4
 SUPPORTED_C = (4, 8, 16, 32, 64, 128)
 CKPT_TEMPLATE = "joint_nohead_A_C{C}_beta0.01_conv_se_gap_jfsparity_betashock.pt"
+SNR_INF_X = 25.0  # numeric x-position for snr=inf (matches eval/plot_val_figures.py)
+
+
+def effective_snr_db(snr_db, K):
+    """Effective SNR after MRC-combining K repetitions: snr + 10*log10(K).
+
+    Averaging K independent AWGN draws of the same latent cuts the noise power
+    by K exactly; the receiver study confirmed the resulting accuracy matches a
+    single shot at the boosted SNR to within ~0.3 pp. inf passes through.
+    """
+    if math.isinf(snr_db):
+        return snr_db
+    return snr_db + 10.0 * math.log10(K)
+
+
+def default_ckpt_template(tag, dataset="cifar10"):
+    """Dataset-aware System-A checkpoint filename template ({C} placeholder).
+
+    The slug rule mirrors ``data.registry.dataset_slug`` (empty for cifar10,
+    ``"{dataset}_"`` otherwise) but is inlined so this module stays importable
+    in slim envs without the data-stack dependencies.
+    """
+    slug = "" if dataset == "cifar10" else f"{dataset}_"
+    return f"joint_nohead_A_{slug}C{{C}}_beta0.01_conv_se_gap_{tag}.pt"
+
+
+class AccuracyTable:
+    """Measured K=1 accuracy-vs-SNR curves, one per C, for policy prediction.
+
+    Curves are loaded from the committed SNR-sweep CSVs (columns ``snr_db``
+    with 'inf' allowed, and ``accuracy`` as a fraction). ``predict`` linearly
+    interpolates in the dB domain with snr=inf mapped to x=25 (the plotting
+    convention). Queries outside the measured range are CLAMPED to the nearest
+    endpoint — below the -20 dB measurement floor this is optimistic, which is
+    only reachable under deep jamming scenarios; document when relevant.
+    """
+
+    def __init__(self, curves):
+        """curves: {C: iterable of (snr_x, accuracy)} — need not be sorted."""
+        self.curves = {
+            int(C): sorted((float(x), float(a)) for x, a in pts)
+            for C, pts in curves.items()
+        }
+        for C, pts in self.curves.items():
+            if len(pts) < 2:
+                raise ValueError(f"curve for C={C} needs >= 2 points, got {len(pts)}")
+
+    @classmethod
+    def from_csv_dir(cls, csv_dir, filename_template, supported_C=SUPPORTED_C):
+        """Load one CSV per C, e.g. template 'eval_A_eurosat_C{C}_beta0.01_val.csv'."""
+        curves = {}
+        for C in supported_C:
+            path = os.path.join(csv_dir, filename_template.format(C=C))
+            if not os.path.isfile(path):
+                raise FileNotFoundError(
+                    f"accuracy-table CSV for C={C} not found: {path}")
+            pts = []
+            with open(path) as f:
+                for row in csv.DictReader(f):
+                    s = row["snr_db"].strip()
+                    x = SNR_INF_X if s == "inf" else float(s)
+                    pts.append((x, float(row["accuracy"])))
+            curves[C] = pts
+        return cls(curves)
+
+    def predict(self, C, snr_db):
+        """Interpolated accuracy (fraction) for width C at the given SNR."""
+        pts = self.curves[int(C)]
+        x = SNR_INF_X if math.isinf(snr_db) else float(snr_db)
+        if x <= pts[0][0]:
+            return pts[0][1]
+        if x >= pts[-1][0]:
+            return pts[-1][1]
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            if x0 <= x <= x1:
+                t = (x - x0) / (x1 - x0)
+                return y0 + t * (y1 - y0)
+        raise RuntimeError("unreachable: sorted curve interpolation fell through")
+
+
+class CKPolicy:
+    """2-D link adaptation: pick (C, K) maximizing predicted accuracy.
+
+    Feasible set: ``C * positions * K <= B_avail`` with C in ``supported_C``
+    and 1 <= K <= ``k_max``. Predicted accuracy for a candidate is the
+    AccuracyTable's K=1 curve evaluated at the MRC effective SNR
+    ``snr + 10*log10(K)``. Ties break toward fewer symbols, then smaller C.
+    """
+
+    def __init__(self, table, supported_C=SUPPORTED_C, k_max=32,
+                 positions=LATENT_POSITIONS):
+        self.table = table
+        self.supported_C = tuple(sorted(supported_C))
+        self.k_max = int(k_max)
+        self.positions = int(positions)
+
+    def candidates(self, B_avail):
+        """All feasible (C, K, symbols) triples under the budget."""
+        out = []
+        for C in self.supported_C:
+            base = C * self.positions
+            if base > B_avail:
+                continue
+            for K in range(1, min(self.k_max, int(B_avail // base)) + 1):
+                out.append((C, K, base * K))
+        return out
+
+    def select(self, B_avail, snr_db):
+        """Best operating point for the budget/SNR, or None if infeasible."""
+        cands = self.candidates(B_avail)
+        if not cands:
+            return None
+
+        def score(cand):
+            C, K, symbols = cand
+            return (-self.table.predict(C, effective_snr_db(snr_db, K)),
+                    symbols, C)
+
+        C, K, symbols = min(cands, key=score)
+        return {
+            "C": C,
+            "K": K,
+            "symbols": symbols,
+            "pred_acc": self.table.predict(C, effective_snr_db(snr_db, K)),
+        }
 
 
 class LinkStateMonitor:
@@ -172,5 +313,28 @@ class LinkAdaptiveSystem:
             "snr_used": snr_used,
             "symbols_used": self.monitor.symbols_for(C),
             "B_avail": B_avail,
+            "feasible": True,
+        }
+
+    @torch.no_grad()
+    def infer_ck(self, x, C, K, snr_db=None):
+        """Run MRC inference at an explicit 2-D operating point (C, K).
+
+        Transmits the width-C latent K times and combines by latent averaging
+        (see ``SystemA.forward_mrc``). Uses ``C * 16 * K`` channel symbols.
+        The caller is responsible for feasibility (e.g. via ``CKPolicy``).
+        """
+        pipe = self.library.get(C)
+        x = x.to(self.library.device)
+        y_hat, _mu, _logvar, snr_used = pipe.forward_mrc(
+            x, snr_db=snr_db, n_repeats=K)
+        return {
+            "C": C,
+            "K": int(K),
+            "labels": y_hat.argmax(dim=1),
+            "logits": y_hat,
+            "snr_used": snr_used,
+            "symbols_used": self.monitor.symbols_for(C) * int(K),
+            "B_avail": None,
             "feasible": True,
         }

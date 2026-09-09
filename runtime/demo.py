@@ -22,6 +22,7 @@ if _ROOT not in sys.path:
 
 from runtime.link_adaptive import (  # noqa: E402
     LinkStateMonitor, BottleneckLibrary, LinkAdaptiveSystem, SUPPORTED_C,
+    default_ckpt_template,
 )
 from data.cifar10 import get_cifar10_loaders  # noqa: E402
 
@@ -50,6 +51,12 @@ def build_args():
     p.add_argument("--max_batches", type=int, default=None,
                    help="cap batches per evaluation (None = full split)")
     p.add_argument("--on_infeasible", choices=["error", "none"], default="none")
+    p.add_argument("--ckpt_tag", default="jfsparity_betashock",
+                   help="run tag of the checkpoint family to load, e.g. "
+                        "'kd1.0T4' to use the KD-trained bottleneck library.")
+    p.add_argument("--ckpt_template", default=None,
+                   help="full checkpoint filename template with a {C} "
+                        "placeholder; overrides --ckpt_tag when given.")
     return p.parse_args()
 
 
@@ -96,10 +103,12 @@ def main():
     loader = get_loader(args)
     monitor = LinkStateMonitor(supported_C=SUPPORTED_C,
                                on_infeasible=args.on_infeasible)
-    library = BottleneckLibrary(args.ckpt_dir, device)
+    ckpt_template = args.ckpt_template or default_ckpt_template(args.ckpt_tag)
+    library = BottleneckLibrary(args.ckpt_dir, device, ckpt_template=ckpt_template)
     system = LinkAdaptiveSystem(library, monitor)
 
-    print(f"device={device}  split={args.split}  snr_db={fmt_snr(args.snr_db)}")
+    print(f"device={device}  split={args.split}  snr_db={fmt_snr(args.snr_db)}  "
+          f"ckpt_template={ckpt_template}")
 
     if args.mode == "single":
         C, bpp, acc, n, snr = evaluate_at(

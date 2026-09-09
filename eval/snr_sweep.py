@@ -39,7 +39,7 @@ import torch
 import wandb
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from data.cifar10 import get_cifar10_loaders
+from data.registry import get_loaders, dataset_slug, DATASETS, DATASET_META
 from models.vae import VAE
 from models.channel import AWGNChannel
 from models.classifier import ClassifierA, build_classifier_B
@@ -71,6 +71,21 @@ def parse_args():
     p.add_argument("--no_pretrain", action="store_true",
                    help="Tag output CSV as nopretrain (Stage 3c ablation)")
     # Shared
+    p.add_argument("--dataset", type=str, default="cifar10", choices=DATASETS,
+                   help="cifar10 (64x64, 4x4 latent) or imagenette (128x128, 8x8 "
+                        "latent). Non-cifar10 CSVs get a dataset slug in the name.")
+    p.add_argument("--n_realizations", type=int, default=1,
+                   help="K: average classifier logits over K independent channel "
+                        "noise draws per image (System A pipeline mode only). "
+                        "Equivalent to repetition coding — uses K x bandwidth, so "
+                        "results are written to a separate *_K{K} CSV and must "
+                        "never be mixed into headline (K=1) curves.")
+    p.add_argument("--combine", type=str, default="logits", choices=["logits", "mrc"],
+                   help="How to combine the K realizations (System A, K>1): "
+                        "'logits' classifies each noisy copy and averages the K "
+                        "logits; 'mrc' averages the K noisy latents before a "
+                        "single classify (maximum-ratio combining, +10log10(K) dB "
+                        "effective SNR). MRC CSVs get a *_K{K}mrc suffix.")
     p.add_argument("--data_root", type=str, default="./data")
     p.add_argument("--split", type=str, default="test", choices=["test", "val"],
                    help="Evaluation split. 'val' reports validation-split accuracy "
@@ -148,15 +163,34 @@ def log_image_grids(model, channel, test_loader, device, tag, snr_values, result
 # ── Phase 3: Pipeline classification sweep ────────────────────────────────────
 
 @torch.no_grad()
-def run_pipeline_snr_sweep(pipeline, test_loader, device, system: str, C: int) -> list:
+def run_pipeline_snr_sweep(pipeline, test_loader, device, system: str, C: int,
+                           n_realizations: int = 1, dataset: str = "cifar10",
+                           combine: str = "logits") -> list:
     """Sweep SNR for a trained joint VIB pipeline.
 
     Returns list of dicts: snr_db, accuracy, psnr, ssim, bpp_kl, bpp_dim
     bpp_dim is constant (from latent dimension); bpp_kl is from the KL term
     (upper-bounds bits needed to represent the latent, per pixel).
+
+    n_realizations > 1 (System A only) is repetition coding at K x bandwidth;
+    ``combine`` selects the receiver: "logits" averages classifier logits over
+    the K draws, "mrc" averages the K noisy latents before a single classify
+    (maximum-ratio combining — +10log10(K) dB effective SNR).
     """
+    if combine not in ("logits", "mrc"):
+        raise ValueError(f"combine must be 'logits' or 'mrc', got {combine!r}")
+    if n_realizations > 1 and system != "A":
+        raise ValueError("--n_realizations > 1 (either --combine mode) is only "
+                         "supported for System A")
     pipeline.eval()
-    bpp_dim = C * 4 * 4 / (64 * 64)
+    meta = DATASET_META[dataset]
+    is_iq = meta.get("kind", "image") == "iq"
+    if is_iq:
+        n_pixels = meta["in_channels"] * meta["seq_len"]  # source dims
+        bpp_dim = C * meta["latent_len"] / n_pixels
+    else:
+        n_pixels = meta["img_size"] ** 2
+        bpp_dim = C * meta["latent_hw"] ** 2 / n_pixels
     results = []
 
     for snr_db in SNR_SWEEP:
@@ -168,23 +202,37 @@ def run_pipeline_snr_sweep(pipeline, test_loader, device, system: str, C: int) -
             y = y.to(device, non_blocking=True)
 
             if system == "A":
-                y_hat, mu, logvar, _ = pipeline(x, snr_db=snr_db)
+                if combine == "mrc" and n_realizations > 1:
+                    y_hat, mu, logvar, _ = pipeline.forward_mrc(
+                        x, snr_db=snr_db, n_repeats=n_realizations)
+                else:
+                    y_hat, mu, logvar, _ = pipeline(x, snr_db=snr_db)
+                    # In eval mode z = mu (deterministic), so extra draws differ
+                    # only in channel noise; at snr=inf all K draws are identical.
+                    for _ in range(n_realizations - 1):
+                        y_hat_k, _, _, _ = pipeline(x, snr_db=snr_db)
+                        y_hat = y_hat + y_hat_k
+                    if n_realizations > 1:
+                        y_hat = y_hat / n_realizations
             else:
                 y_hat, x_hat, mu, logvar, _ = pipeline(x, snr_db=snr_db)
-                psnr_sum += compute_psnr(x_hat, x)
-                ssim_sum += compute_ssim(x_hat, x)
+                if not is_iq:
+                    # PSNR/SSIM are image-only (SSIM raises on 3-D IQ frames)
+                    psnr_sum += compute_psnr(x_hat, x)
+                    ssim_sum += compute_ssim(x_hat, x)
 
             acc_sum += compute_accuracy(y_hat, y)
 
             # Per-sample KL in nats, summed over latent dims, averaged over batch
-            kl_per_sample = -0.5 * (1.0 + logvar - mu.pow(2) - logvar.exp()).sum(dim=[1, 2, 3])
+            kl_per_sample = -0.5 * (1.0 + logvar - mu.pow(2) - logvar.exp()).sum(
+                dim=list(range(1, mu.dim())))
             kl_nats_sum += kl_per_sample.mean().item()
             n_batches += 1
 
         acc    = acc_sum / n_batches
-        psnr   = psnr_sum / n_batches if system == "B" else float("nan")
-        ssim   = ssim_sum / n_batches if system == "B" else float("nan")
-        bpp_kl = (kl_nats_sum / n_batches) / (math.log(2) * 64 * 64)
+        psnr   = psnr_sum / n_batches if (system == "B" and not is_iq) else float("nan")
+        ssim   = ssim_sum / n_batches if (system == "B" and not is_iq) else float("nan")
+        bpp_kl = (kl_nats_sum / n_batches) / (math.log(2) * n_pixels)
         snr_label = "inf" if math.isinf(snr_db) else str(snr_db)
 
         results.append({
@@ -215,17 +263,26 @@ def save_pipeline_csv(results, path):
     print(f"Saved pipeline results to {path}")
 
 
-def load_pipeline(ckpt_path, C, system, device):
+def load_pipeline(ckpt_path, C, system, device, num_classes=10, kind="image"):
     """Load a joint VIB pipeline checkpoint."""
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
-    vae = VAE(latent_channels=C).to(device)
+    if kind == "iq":
+        from models.vae1d import VAE1d
+        vae = VAE1d(latent_channels=C).to(device)
+    else:
+        vae = VAE(latent_channels=C).to(device)
     channel = AWGNChannel().to(device)
 
     if system == "A":
-        clf = ClassifierA(latent_channels=C).to(device)
+        clf = ClassifierA(latent_channels=C, num_classes=num_classes).to(device)
         pipeline = SystemA(vae, channel, clf).to(device)
     else:
-        clf = build_classifier_B(pretrained=False).to(device)
+        if kind == "iq":
+            from models.iq_teacher import build_iq_teacher
+            clf = build_iq_teacher(num_classes=num_classes).to(device)
+        else:
+            clf = build_classifier_B(num_classes=num_classes,
+                                     pretrained=False).to(device)
         pipeline = SystemB(vae, channel, clf).to(device)
 
     pipeline.load_state_dict(ckpt["state_dict"])
@@ -237,6 +294,11 @@ def load_pipeline(ckpt_path, C, system, device):
 def main():
     args = parse_args()
     C = args.latent_channels
+    if (args.mode == "vae"
+            and DATASET_META[args.dataset].get("kind", "image") == "iq"):
+        raise NotImplementedError(
+            "--mode vae (recon grids + PSNR/SSIM sweep) is image-only; "
+            "use --mode pipeline for iq datasets.")
     os.makedirs(args.results_dir, exist_ok=True)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -258,7 +320,8 @@ def main():
             tags=tags,
         )
 
-    train_dl, val_dl, test_split_dl = get_cifar10_loaders(
+    train_dl, val_dl, test_split_dl = get_loaders(
+        args.dataset,
         data_root=args.data_root,
         batch_size=args.batch_size,
         num_workers=args.num_workers,
@@ -320,18 +383,31 @@ def main():
         if args.system is None:
             raise ValueError("--system {A,B} is required for --mode pipeline")
 
-        pipeline = load_pipeline(args.checkpoint, C, args.system, device)
+        pipeline = load_pipeline(
+            args.checkpoint, C, args.system, device,
+            num_classes=DATASET_META[args.dataset]["num_classes"],
+            kind=DATASET_META[args.dataset].get("kind", "image"))
         lam_tag = f"_lam{args.lam}" if args.system == "B" else ""
         print(f"\nPipeline SNR sweep: System {args.system}, C={C}, "
               f"beta={args.beta}{lam_tag}")
 
-        results = run_pipeline_snr_sweep(pipeline, test_dl, device, args.system, C)
+        K = max(1, args.n_realizations)
+        if K > 1:
+            receiver = ("latent-averaging MRC" if args.combine == "mrc"
+                        else "logit averaging")
+            print(f"K-realization combining ({receiver}): {K} channel draws per "
+                  f"image ({K}x bandwidth — repetition-coding operating point)")
+        results = run_pipeline_snr_sweep(pipeline, test_dl, device, args.system, C,
+                                         n_realizations=K, dataset=args.dataset,
+                                         combine=args.combine)
 
         nopretrain_tag = "_nopretrain" if args.no_pretrain else ""
         split_tag = "_val" if getattr(args, "split", "test") == "val" else ""
+        k_tag = (f"_K{K}" + ("mrc" if args.combine == "mrc" else "")) if K > 1 else ""
+        ds = dataset_slug(args.dataset)
         csv_path = os.path.join(
             args.results_dir,
-            f"eval_{args.system}_C{C}_beta{args.beta}{lam_tag}{nopretrain_tag}{split_tag}.csv",
+            f"eval_{args.system}_{ds}C{C}_beta{args.beta}{lam_tag}{nopretrain_tag}{split_tag}{k_tag}.csv",
         )
         save_pipeline_csv(results, csv_path)
 
@@ -352,7 +428,7 @@ def main():
         }
         acc_plot = os.path.join(
             args.results_dir,
-            f"eval_{args.system}_C{C}_beta{args.beta}{lam_tag}_acc_vs_snr.png",
+            f"eval_{args.system}_{ds}C{C}_beta{args.beta}{lam_tag}{k_tag}_acc_vs_snr.png",
         )
         plot_snr_curve(
             SNR_SWEEP, acc_metric,
