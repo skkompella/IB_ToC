@@ -30,13 +30,16 @@ from torch.cuda.amp import autocast, GradScaler
 from tqdm import tqdm
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from data.cifar10 import get_cifar10_loaders
+from data.registry import get_loaders, DATASETS, DATASET_META
 from models.classifier import build_classifier_B
 from utils.metrics import compute_accuracy
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="ResNet-18 CIFAR-10 clean-image upper-bound baseline")
+    p.add_argument("--dataset", type=str, default="cifar10", choices=DATASETS,
+                   help="cifar10 (64x64) or imagenette (128x128). The run name "
+                        "becomes resnet18_{dataset}_{run_tag}.")
     p.add_argument("--epochs", type=int, default=50)
     p.add_argument("--batch_size", type=int, default=64)
     p.add_argument("--lr", type=float, default=3e-4)
@@ -98,7 +101,7 @@ def main():
     os.makedirs(args.save_dir, exist_ok=True)
     os.makedirs(args.results_dir, exist_ok=True)
 
-    run_name = f"resnet18_cifar10_{args.run_tag}"
+    run_name = f"resnet18_{args.dataset}_{args.run_tag}"
     print(f"Run: {run_name} | Device: {device} | AMP: {use_amp} | "
           f"pretrained={args.pretrained}")
     print(f"  epochs={args.epochs} bs={args.batch_size} lr={args.lr} wd={args.weight_decay} "
@@ -110,13 +113,23 @@ def main():
         wandb.init(project=args.wandb_project, name=run_name, config=vars(args),
                    tags=["resnet18_baseline", "upper_bound", "no_channel"])
 
-    train_dl, val_dl, test_dl = get_cifar10_loaders(
+    train_dl, val_dl, test_dl = get_loaders(
+        args.dataset,
         data_root=args.data_root, batch_size=args.batch_size,
         num_workers=args.num_workers, seed=args.seed,
         augment=args.augment, random_erasing=args.random_erasing,
     )
 
-    model = build_classifier_B(num_classes=10, pretrained=args.pretrained).to(device)
+    if DATASET_META[args.dataset].get("kind", "image") == "iq":
+        # No ImageNet analogue for IQ — 1-D ResNet from scratch (--pretrained
+        # is irrelevant here). Checkpoint keeps the resnet18_ filename contract.
+        from models.iq_teacher import build_iq_teacher
+        model = build_iq_teacher(
+            num_classes=DATASET_META[args.dataset]["num_classes"]).to(device)
+    else:
+        model = build_classifier_B(
+            num_classes=DATASET_META[args.dataset]["num_classes"],
+            pretrained=args.pretrained).to(device)
     optimizer = optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = lr_sched.CosineAnnealingLR(optimizer, T_max=args.epochs)
     criterion = nn.CrossEntropyLoss(label_smoothing=args.label_smoothing)
@@ -149,12 +162,14 @@ def main():
             torch.save({
                 "state_dict": model.state_dict(),
                 "config": {
+                    "dataset": args.dataset,
                     "model": "resnet18", "pretrained": args.pretrained,
                     "epochs": args.epochs, "lr": args.lr,
                     "weight_decay": args.weight_decay,
                     "label_smoothing": args.label_smoothing,
                     "augment": args.augment, "random_erasing": args.random_erasing,
-                    "image_size": 64, "num_classes": 10, "seed": args.seed,
+                    "image_size": DATASET_META[args.dataset].get("img_size"),
+                    "num_classes": DATASET_META[args.dataset]["num_classes"], "seed": args.seed,
                 },
                 "epoch": epoch, "val_acc": val_acc,
             }, ckpt_path)

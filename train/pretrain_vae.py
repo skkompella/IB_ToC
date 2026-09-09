@@ -28,8 +28,9 @@ from torch.cuda.amp import autocast, GradScaler
 import wandb
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from data.cifar10 import get_cifar10_loaders
+from data.registry import get_loaders, dataset_slug, DATASETS, DATASET_META
 from models.vae import VAE
+from models.classifier import ClassifierA
 from utils.losses import vae_loss
 from utils.metrics import compute_psnr, compute_ssim, compute_accuracy
 from utils.visualization import make_recon_grid
@@ -37,6 +38,10 @@ from utils.visualization import make_recon_grid
 
 def parse_args():
     p = argparse.ArgumentParser(description="Stage 1: VAE pretraining")
+    p.add_argument("--dataset", type=str, default="cifar10", choices=DATASETS,
+                   help="cifar10 (64x64, 4x4 latent) or imagenette (128x128, "
+                        "8x8 latent). Non-cifar10 checkpoints get a dataset "
+                        "slug in the filename (vae_imagenette_C{C}_...).")
     p.add_argument("--latent_channels", type=int, default=128,
                    choices=[4, 8, 16, 32, 64, 128])
     p.add_argument("--epochs", type=int, default=100)
@@ -51,12 +56,20 @@ def parse_args():
                    help="Free-bits floor (nats per latent dim) on the KL loss term "
                         "to prevent posterior collapse. 0.0 disables.")
     p.add_argument("--aux_cls_weight", type=float, default=0.0,
-                   help="Gamma: weight on an auxiliary linear classification probe "
-                        "Linear(C*16,10) applied to the clean posterior mean mu. "
-                        "L = MSE + beta*KL + gamma*CE(probe(mu), y). Structures the "
+                   help="Gamma: weight on an auxiliary classification head applied to "
+                        "the clean posterior mean mu. "
+                        "L = MSE + beta*KL + gamma*CE(head(mu), y). Structures the "
                         "latent for class separability without sacrificing recon. "
-                        "0.0 = off (plain VAE). The probe is DISCARDED after training; "
-                        "when >0 the checkpoint is saved as vae_C{C}_auxcls_pretrained.pt.")
+                        "0.0 = off (plain VAE). The head is DISCARDED after training; "
+                        "when >0 the checkpoint is saved as vae_C{C}_auxcls_pretrained.pt "
+                        "(linear head) or vae_C{C}_auxconv{gamma}_pretrained.pt (conv head).")
+    p.add_argument("--aux_head", type=str, default="linear",
+                   choices=["linear", "conv"],
+                   help="Aux head architecture. 'linear' = flatten + Linear(C*16,10) "
+                        "probe (legacy). 'conv' = conv_se_gap head on the spatial "
+                        "latent — the confirmed aux-enc recipe (arXiv:2402.08267): "
+                        "lightweight task branch attached directly on the latent, "
+                        "recon+KL kept, recommended gamma 0.5.")
     p.add_argument("--data_root", type=str, default="./data")
     p.add_argument("--save_dir", type=str, default="./checkpoints")
     p.add_argument("--wandb_project", type=str, default="IB-ToC")
@@ -80,10 +93,10 @@ def train_epoch(model, loader, optimizer, scaler, beta, device, use_amp, free_bi
             x_hat, mu, logvar = model(x)
             loss, recon, kl = vae_loss(x_hat, x, mu, logvar, beta, free_bits=free_bits)
             if aux_head is not None:
-                # Linear probe on the CLEAN posterior mean (no sampling, no noise).
+                # Aux head on the CLEAN posterior mean (no sampling, no noise).
                 # Gradients flow into the encoder — this is what structures the
                 # latent for class separability.
-                logits = aux_head(mu.flatten(1))
+                logits = aux_head(mu)
                 aux_ce = F.cross_entropy(logits, y)
                 loss = loss + aux_weight * aux_ce
         scaler.scale(loss).backward()
@@ -106,7 +119,7 @@ def train_epoch(model, loader, optimizer, scaler, beta, device, use_amp, free_bi
 
 
 @torch.no_grad()
-def val_epoch(model, loader, beta, device, aux_head=None):
+def val_epoch(model, loader, beta, device, aux_head=None, is_iq=False):
     model.eval()
     if aux_head is not None:
         aux_head.eval()
@@ -119,10 +132,13 @@ def val_epoch(model, loader, beta, device, aux_head=None):
         total_loss += loss.item()
         recon_sum += recon.item()
         kl_sum += kl.item()
-        psnr_sum += compute_psnr(x_hat, x)
-        ssim_sum += compute_ssim(x_hat, x)
+        if not is_iq:
+            # PSNR's [0,1] convention is meaningless for signed IQ, and SSIM
+            # requires 4-D input — both image-only.
+            psnr_sum += compute_psnr(x_hat, x)
+            ssim_sum += compute_ssim(x_hat, x)
         if aux_head is not None:
-            aux_acc_sum += compute_accuracy(aux_head(mu.flatten(1)), y)
+            aux_acc_sum += compute_accuracy(aux_head(mu), y)
     n = len(loader)
     return (total_loss / n, recon_sum / n, kl_sum / n, psnr_sum / n, ssim_sum / n,
             aux_acc_sum / n)
@@ -143,8 +159,13 @@ def main():
     os.makedirs("results", exist_ok=True)
 
     use_aux = args.aux_cls_weight > 0.0
-    run_name = f"pretrain_C{C}_auxcls" if use_aux else f"pretrain_C{C}"
-    run_tags = ["pretrain", f"C{C}"] + (["auxcls"] if use_aux else [])
+    aux_slug = (f"auxconv{args.aux_cls_weight:g}" if args.aux_head == "conv"
+                else "auxcls")
+    ds_slug = dataset_slug(args.dataset)   # "" for cifar10 (legacy names)
+    run_name = (f"pretrain_{ds_slug}C{C}_{aux_slug}" if use_aux
+                else f"pretrain_{ds_slug}C{C}")
+    run_tags = (["pretrain", args.dataset, f"C{C}"]
+                + ([aux_slug] if use_aux else []))
     wandb.init(
         project=args.wandb_project,
         name=run_name,
@@ -152,24 +173,43 @@ def main():
         tags=run_tags,
     )
 
-    train_dl, val_dl, _ = get_cifar10_loaders(
+    train_dl, val_dl, _ = get_loaders(
+        args.dataset,
         data_root=args.data_root,
         batch_size=args.batch_size,
         num_workers=args.num_workers,
         seed=args.seed,
     )
 
-    model = VAE(latent_channels=C).to(device)
+    is_iq = DATASET_META[args.dataset].get("kind", "image") == "iq"
+    if is_iq:
+        from models.vae1d import VAE1d
+        model = VAE1d(latent_channels=C).to(device)
+    else:
+        model = VAE(latent_channels=C).to(device)
     n_params = sum(p.numel() for p in model.parameters()) / 1e6
     print(f"VAE parameters: {n_params:.1f}M")
     wandb.config.update({"n_params_M": n_params})
 
-    # Auxiliary linear classification probe on the clean posterior mean (discarded
-    # after training). gamma=args.aux_cls_weight; off when 0.0.
-    aux_head = nn.Linear(C * 4 * 4, 10).to(device) if use_aux else None
+    # Auxiliary classification head on the clean posterior mean (discarded after
+    # training). gamma=args.aux_cls_weight; off when 0.0. Both variants take the
+    # spatial mu [B, C, 4, 4] directly.
+    aux_head = None
     if use_aux:
-        print(f"Auxiliary classification probe ENABLED: Linear({C*4*4}, 10), "
-              f"gamma={args.aux_cls_weight}")
+        n_cls = DATASET_META[args.dataset]["num_classes"]
+        if args.aux_head == "conv":
+            aux_head = ClassifierA(latent_channels=C, num_classes=n_cls,
+                                   arch="conv_se_gap").to(device)
+        elif is_iq:
+            raise ValueError("iq datasets require --aux_head conv "
+                             "(the linear head is sized from latent_hw).")
+        else:
+            hw = DATASET_META[args.dataset]["latent_hw"]
+            aux_head = nn.Sequential(
+                nn.Flatten(), nn.Linear(C * hw * hw, n_cls)).to(device)
+        n_aux = sum(p.numel() for p in aux_head.parameters())
+        print(f"Auxiliary classification head ENABLED: {args.aux_head} "
+              f"({n_aux:,} params), gamma={args.aux_cls_weight}")
 
     opt_params = list(model.parameters())
     if use_aux:
@@ -199,8 +239,11 @@ def main():
     # floored) latent the KL term grows during training, so val_loss = recon + beta*KL
     # rises every epoch even as reconstruction improves — minimizing it would pick the
     # under-trained first epoch. Reconstruction quality is the right pretraining metric.
-    best_val_psnr = float("-inf")
-    ckpt_name = f"vae_C{C}_auxcls_pretrained.pt" if use_aux else f"vae_C{C}_pretrained.pt"
+    # For iq datasets the same reasoning applies but PSNR is meaningless, so the
+    # selection score is -val_recon (minimize plain reconstruction MSE).
+    best_sel_score = float("-inf")
+    ckpt_name = (f"vae_{ds_slug}C{C}_{aux_slug}_pretrained.pt" if use_aux
+                 else f"vae_{ds_slug}C{C}_pretrained.pt")
     checkpoint_path = os.path.join(args.save_dir, ckpt_name)
 
     for epoch in range(1, args.epochs + 1):
@@ -210,17 +253,19 @@ def main():
             free_bits=args.free_bits, aux_head=aux_head, aux_weight=args.aux_cls_weight
         )
         val_loss, val_recon, val_kl, val_psnr, val_ssim, val_aux_acc = val_epoch(
-            model, val_dl, args.beta_pretrain, device, aux_head=aux_head
+            model, val_dl, args.beta_pretrain, device, aux_head=aux_head, is_iq=is_iq
         )
         scheduler.step()
 
         lr_now = optimizer.param_groups[0]["lr"]
         aux_str = (f" | aux_ce={train_aux_ce:.4f} aux_acc={train_aux_acc*100:.1f}%"
                    f" val_aux_acc={val_aux_acc*100:.1f}%") if use_aux else ""
+        qual_str = (f"val_recon={val_recon:.5f}" if is_iq
+                    else f"PSNR={val_psnr:.2f}dB SSIM={val_ssim:.4f}")
         print(
             f"Epoch {epoch:3d}/{args.epochs} | "
             f"train_loss={train_loss:.4f} recon={train_recon:.4f} kl={train_kl:.4f} | "
-            f"val_loss={val_loss:.4f} PSNR={val_psnr:.2f}dB SSIM={val_ssim:.4f} | "
+            f"val_loss={val_loss:.4f} {qual_str} | "
             f"lr={lr_now:.2e} beta={cur_beta:.4f}{aux_str}"
         )
 
@@ -245,8 +290,8 @@ def main():
             })
         wandb.log(log_dict)
 
-        # Log image grid every 10 epochs
-        if epoch % 10 == 0 or epoch == 1:
+        # Log image grid every 10 epochs (images only — no grid for IQ)
+        if not is_iq and (epoch % 10 == 0 or epoch == 1):
             x_sample, _ = next(iter(val_dl))
             x_sample = x_sample[:8].to(device)
             with torch.no_grad():
@@ -257,15 +302,18 @@ def main():
             make_recon_grid(x_sample, x_hat_sample, n=8, save_path=grid_path)
             wandb.log({f"val/recon_grid": wandb.Image(grid_path)}, step=epoch)
 
-        # Save best checkpoint (highest val PSNR)
-        if val_psnr > best_val_psnr:
-            best_val_psnr = val_psnr
+        # Save best checkpoint (highest val PSNR; lowest val recon MSE for iq)
+        sel_score = -val_recon if is_iq else val_psnr
+        if sel_score > best_sel_score:
+            best_sel_score = sel_score
             torch.save({
                 "state_dict": model.state_dict(),
                 "config": {
+                    "dataset": args.dataset,
                     "latent_channels": C,
                     "beta_pretrain": args.beta_pretrain,
                     "aux_cls_weight": args.aux_cls_weight,
+                    "aux_head": args.aux_head if use_aux else None,
                     "epoch": epoch,
                     "val_loss": val_loss,
                     "val_psnr": val_psnr,
@@ -274,7 +322,9 @@ def main():
                     "snr_range": None,  # no noise during pretraining
                 },
             }, checkpoint_path)
-            print(f"  -> Saved best checkpoint (PSNR={val_psnr:.2f}dB, val_loss={val_loss:.4f})")
+            best_str = (f"val_recon={val_recon:.5f}" if is_iq
+                        else f"PSNR={val_psnr:.2f}dB")
+            print(f"  -> Saved best checkpoint ({best_str}, val_loss={val_loss:.4f})")
 
     wandb.finish()
     print(f"Pretraining complete. Best checkpoint: {checkpoint_path}")
