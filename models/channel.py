@@ -29,9 +29,10 @@ class AWGNChannel(nn.Module):
         self.snr_db_max = snr_db_max
 
     def forward(self, z, snr_db=None):
-        # L2 power normalization per sample (dims 1,2,3 = C,H,W)
-        # Gives each sample average power ≈ 1.0 independent of C
-        rms = torch.sqrt(torch.mean(z ** 2, dim=[1, 2, 3], keepdim=True) + 1e-8)
+        # L2 power normalization per sample over all non-batch dims
+        # ([C,H,W] for images, [C,L] for IQ latents); average power ≈ 1.0
+        rms = torch.sqrt(torch.mean(z ** 2, dim=list(range(1, z.dim())),
+                                    keepdim=True) + 1e-8)
         z_norm = z / rms
 
         # Determine SNR for this forward pass

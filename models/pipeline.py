@@ -51,6 +51,40 @@ class SystemA(nn.Module):
         y_hat = self.classifier(z_noisy)
         return y_hat, mu, logvar, snr_used
 
+    @torch.no_grad()
+    def forward_mrc(self, x, snr_db=None, n_repeats=1):
+        """Repetition transmission with latent-averaging (MRC) combining.
+
+        Encode once, transmit the same latent ``n_repeats`` times over
+        independent AWGN draws, average the received noisy latents, classify
+        ONCE. Uses ``n_repeats`` x bandwidth; averaging K draws cuts the noise
+        power by K, i.e. +10*log10(K) dB effective SNR (validated in
+        results/eurosat_deepnoise_receiver_study.csv). Eval-only (no_grad).
+
+        ``n_repeats=1`` reduces exactly to ``forward()`` (same RNG draws).
+        ``snr_db`` must be explicit when ``n_repeats > 1`` — ``None`` would
+        sample a fresh training SNR per draw, which models K transmissions
+        over K *different* channels rather than K repeats over one channel.
+
+        Returns (y_hat, mu, logvar, snr_used) — same contract as forward().
+        """
+        n_repeats = int(n_repeats)
+        if n_repeats < 1:
+            raise ValueError(f"n_repeats must be >= 1, got {n_repeats}")
+        if n_repeats > 1 and snr_db is None:
+            raise ValueError(
+                "forward_mrc with n_repeats > 1 requires an explicit snr_db "
+                "(snr_db=None samples a fresh SNR per draw)"
+            )
+        mu, logvar = self.vae.encode(x)
+        z = self.vae.reparameterize(mu, logvar)
+        z_sum, snr_used = None, None
+        for _ in range(n_repeats):
+            z_noisy, snr_used = self.channel(z, snr_db=snr_db)
+            z_sum = z_noisy if z_sum is None else z_sum + z_noisy
+        y_hat = self.classifier(z_sum / n_repeats)
+        return y_hat, mu, logvar, snr_used
+
 
 class SystemB(nn.Module):
     """Reconstructed classifier: decodes noisy latent → classifies reconstructed image.

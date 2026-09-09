@@ -319,7 +319,11 @@ class ClassifierA(nn.Module):
         self.model = _ARCHITECTURES[arch](latent_channels, num_classes, **arch_kwargs)
 
     def forward(self, z_noisy):
-        """Args: z_noisy [B, C, 4, 4]. Returns: logits [B, num_classes]."""
+        """Args: z_noisy [B, C, H, W] (or [B, C, L] for a 1-D IQ latent,
+        viewed as [B, C, L, 1] — conv_se_gap/gap_linear are 1x1-conv + GAP,
+        so they are layout-agnostic). Returns: logits [B, num_classes]."""
+        if z_noisy.dim() == 3:
+            z_noisy = z_noisy.unsqueeze(-1)
         return self.model(z_noisy)
 
 
