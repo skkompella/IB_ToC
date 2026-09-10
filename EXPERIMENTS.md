@@ -869,3 +869,21 @@ teacher-on-x_hat 40.0% (vs 2.4% co-adapted — legible now), B-clf-on-clean
 58.7% (vs 4.6%). Honest A−B gap at ∞: 92.4 − 87.5 = **4.9 pp**.
 Updated gap ordering: EuroSAT 1.9 < RESISC45 4.9 < RadioML 5.9.
 Ckpt: `joint_nohead_B_resisc45_C128_beta0.01_lam1.0_frzdec.pt`.
+
+## 25. System B improvement matrix complete (2026-09-10) — the fidelity-accuracy frontier
+
+RadioML levers vs the frzdec baseline (88.3, §22), all C=32, joint-only:
+KD-in-B (newly wired) **88.3** (no change); teacher head-init **86.7**
+(negative transfer: clean-waveform features adapt worse than learning
+recon-native ones); lam=10 trainable decoder **86.6** with the BEST recon of
+any B (teacher-on-x_hat 56.3%, MSE 0.0105 < pretrain 0.056).
+
+Headline finding — across the B family, accuracy and reconstruction
+legibility anti-correlate: 89.2 (illegible code) > 88.3 (partial, frzdec) >
+86.6 (most legible, lam10). The latent's fixed budget is reallocated between
+fidelity and task information; no reconstruct-then-classify configuration
+approaches System A (94.2). Classifier-side levers (KD, head-init) do
+nothing/harm — the ceiling is set by what survives reconstruction.
+EuroSAT/RESISC45 honest baselines: §23/§24. Ckpts:
+`joint_nohead_B_radioml_C32_beta0.01_lam1.0_frzdec_{kd,headinit}.pt` (note:
+headinit ckpt prefix is joint_B_), `joint_nohead_B_radioml_C32_beta0.01_lam10.0_lam10.pt`.
