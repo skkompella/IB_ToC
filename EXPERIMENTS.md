@@ -887,3 +887,27 @@ nothing/harm — the ceiling is set by what survives reconstruction.
 EuroSAT/RESISC45 honest baselines: §23/§24. Ckpts:
 `joint_nohead_B_radioml_C32_beta0.01_lam1.0_frzdec_{kd,headinit}.pt` (note:
 headinit ckpt prefix is joint_B_), `joint_nohead_B_radioml_C32_beta0.01_lam10.0_lam10.pt`.
+
+## 26. RadioML scratch series (2026-09-10) — the gap is intrinsic
+
+End-to-end from random init (--no_pretrain), no KD, C=32, joint-only:
+
+| Run | Train SNR | Val acc (inf) | teacher-on-x_hat | recon MSE |
+|---|---|---|---|---|
+| scratch B, noisy | U(−10,20) | 80.1 | 28.4% | 0.156 |
+| scratch A, inf   | 100 dB    | **91.9** | — | — |
+| scratch B, inf   | 100 dB    | 74.6 | 25.5% | 0.226 |
+
+References: two-stage A 94.2 (noise-trained); two-stage frzdec B 88.3.
+
+Findings: (i) **A beats B by 17.3 pp from scratch on a PERFECT channel**
+(91.9 vs 74.6, identical training) — the reconstruction penalty is intrinsic
+to the objective, not an artifact of noise or warm-starting; (ii) scratch B
+did not fully collapse (recon improves fastest from random init, so a
+recon-ish decoder forms before CE dominates) but is strictly worse than
+two-stage B on both axes (80.1/28% vs 88.3/39%) — two-stage pretraining is
+worth +8.2 pp for B; (iii) scratch-inf A 91.9 < two-stage noise-trained A
+94.2 — the pretrain+aux+KD recipe wins even with no channel to fight;
+(iv) oddity: scratch B trained WITH noise beats scratch B trained clean
+(80.1 vs 74.6) — channel noise acts as regularization for the joint recon
+path. Ckpts: `nopretrain_{A,B}_radioml_C32_*_scratch{,inf}.pt`.
