@@ -918,3 +918,14 @@ VIB latent + L2 power norm confer innate partial robustness; scratchinf_B
 collapses below +10 dB (−3: 44.2, −10: 18.8); scratch_B(noisy) −3: 78.2,
 −10: 59.5. CSVs: `results/tier1/radioml_scratch{inf_A,inf_B,_B}/`.
 Missing attribution cell scratch-A-noisy queued (`run_radioml_scratchA_noisy.sh`).
+
+## 27. Scratch-A-noisy (2026-09-11) — System A attribution 2x2 complete
+
+End-to-end System A, random init, snr U(−10,20) (JFS analog on RF), C=32:
+−20: 26.6, −10: 91.2, −3: 92.2, ∞: **92.5**. Full System A 2x2 (∞ / −10):
+two-stage+noisy 94.2/93.0 | scratch+noisy 92.5/91.2 | scratch+clean
+91.9/60.6. Attribution: two-stage pretraining +1.7 pp at ∞ over scratch
+(both noisy); noise-aware training +30.6 pp at −10 dB for scratch (+0.6 at
+∞ — costs nothing clean, saves everything noisy). Ckpt:
+`nopretrain_A_radioml_C32_beta0.01_conv_se_gap_scratchnoisy.pt`;
+CSV `results/tier1/radioml_scratchnoisy_A/`.
