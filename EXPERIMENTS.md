@@ -911,3 +911,10 @@ worth +8.2 pp for B; (iii) scratch-inf A 91.9 < two-stage noise-trained A
 (iv) oddity: scratch B trained WITH noise beats scratch B trained clean
 (80.1 vs 74.6) — channel noise acts as regularization for the joint recon
 path. Ckpts: `nopretrain_{A,B}_radioml_C32_*_scratch{,inf}.pt`.
+
+**§26b — scratch-checkpoint SNR sweeps (2026-09-11):** scratchinf_A holds a
+surprising flat band (−3: 90.7 → ∞: 91.9) despite clean-only training — the
+VIB latent + L2 power norm confer innate partial robustness; scratchinf_B
+collapses below +10 dB (−3: 44.2, −10: 18.8); scratch_B(noisy) −3: 78.2,
+−10: 59.5. CSVs: `results/tier1/radioml_scratch{inf_A,inf_B,_B}/`.
+Missing attribution cell scratch-A-noisy queued (`run_radioml_scratchA_noisy.sh`).
