@@ -929,3 +929,8 @@ two-stage+noisy 94.2/93.0 | scratch+noisy 92.5/91.2 | scratch+clean
 ∞ — costs nothing clean, saves everything noisy). Ckpt:
 `nopretrain_A_radioml_C32_beta0.01_conv_se_gap_scratchnoisy.pt`;
 CSV `results/tier1/radioml_scratchnoisy_A/`.
+
+**§24b — RESISC45 B frzdec sweep (2026-09-11):** −20: 4.8, −10: 42.2,
+−3: 84.3, 0: 86.4, ∞: 87.6. A−B at −10 dB: −47.4 pp — honest reconstruction
+is noise-fragile on images exactly as on RF (§22). A-vs-B table now uniform
+for RESISC45. CSV: `results/tier1/resisc45_systemB_frzdec/`.
