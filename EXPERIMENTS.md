@@ -948,3 +948,12 @@ pending (next in chain).
 −10: 92.9, −3: 94.6, ∞: **94.4** (+0.2) — strict domination, new RadioML
 champion (`kd1.0T4_snrext20`); teacher gap now 0.8 pp. Unlike RESISC45 the
 floor cost nothing at the ceiling.
+
+## 29. RESISC45 scratch-inf (2026-09-12) — two-stage trend completes
+
+End-to-end System A, random init, snr fixed 100 dB, C=128: best val **88.0**
+(two-stage winner 92.4 → two-stage +4.4 pp). Scratch-vs-two-stage trend at
+∞ across datasets: CIFAR ≈ tie (90.0 vs 89.9) < RadioML +2.3 (91.9 vs 94.2)
+< RESISC45 +4.4 (88.0 vs 92.4) — the pretrained prior matters more as the
+task gets finer-grained. Ckpt:
+`nopretrain_A_resisc45_C128_beta0.01_conv_se_gap_scratchinf.pt`.
