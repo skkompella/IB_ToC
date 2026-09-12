@@ -934,3 +934,12 @@ CSV `results/tier1/radioml_scratchnoisy_A/`.
 −3: 84.3, 0: 86.4, ∞: 87.6. A−B at −10 dB: −47.4 pp — honest reconstruction
 is noise-fragile on images exactly as on RF (§22). A-vs-B table now uniform
 for RESISC45. CSV: `results/tier1/resisc45_systemB_frzdec/`.
+
+## 28. snrext20 floors for the new datasets (2026-09-12)
+
+RESISC45 C=128 winner recipe + snr U(−20,20)
+(`run_snrext_floors.sh`, tag kd1.0T4auxconv_mixraswa_snrext20): −20: **37.5**
+(was 12.9, 2.9x, 17x chance), −10: **91.4** (+1.8), −3: 91.8, ∞: 91.8
+(−0.6 vs winner). Cliff removed; 45-class deep noise remains intrinsically
+harder than CIFAR/EuroSAT (87.5/95.0 at −20). RadioML C=32 + snrext20:
+pending (next in chain).
