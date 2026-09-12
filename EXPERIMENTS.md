@@ -943,3 +943,8 @@ RESISC45 C=128 winner recipe + snr U(−20,20)
 (−0.6 vs winner). Cliff removed; 45-class deep noise remains intrinsically
 harder than CIFAR/EuroSAT (87.5/95.0 at −20). RadioML C=32 + snrext20:
 pending (next in chain).
+
+**§28b — RadioML C=32 snrext20 (2026-09-12):** −20: **47.1** (was 22.9, 2.1x),
+−10: 92.9, −3: 94.6, ∞: **94.4** (+0.2) — strict domination, new RadioML
+champion (`kd1.0T4_snrext20`); teacher gap now 0.8 pp. Unlike RESISC45 the
+floor cost nothing at the ceiling.
