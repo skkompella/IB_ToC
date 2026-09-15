@@ -968,3 +968,24 @@ CIFAR combo 88.8/89.4 (ceiling 88.9/89.9), ImageNette 84.9/83.7 (test HIGHER);
 46.0/47.1. Honest System B: EuroSAT 95.2/95.2, RadioML 87.9/88.3, RESISC45
 85.3/87.6 (largest deviation, −2.3 pp). Conclusion: no val overfitting of
 consequence; A within 1.2 pp everywhere.
+
+## 31. Separation baseline (2026-09-14) — reviewers' efficacy proof
+
+`eval/separation_baseline.py`: JPEG/WebP quality ladder scored by the frozen
+teacher + capacity-achieving transmission (B bits → B/log2(1+γ) symbols;
+idealized IN THE BASELINE'S FAVOR). Symbols to match the champion's accuracy
+(WebP, best codec):
+
+| Match | 20 dB | 10 | 0 | −10 | −20 | ours |
+|---|---|---|---|---|---|---|
+| EuroSAT ≥97%  | 1.8k | 3.4k | 11.7k | 85k  | 818k  | **2048** |
+| RESISC45 ≥92% | 2.9k | 5.6k | 19.3k | 140k | 1.34M | **8192** |
+
+Findings: (i) clean asymmetry — digital competitive at 20 dB (separation
+theory), 5–6x worse at 0 dB, 17–42x at −10, 164–400x at −20; (ii) iso-budget
+at 0 dB (2048 sym EuroSAT): 97.1 vs 52.7%; (iii) low-rate infeasibility: the
+64-symbol C=4 budget at 20 dB carries 426 bits < the smallest legal WebP
+bitstream (528 bits) — reconstruction-first is inexpressible there;
+(iv) practical MODCODs floor at −10 dB (DVB-S2X), making sub-−10 comparisons
+moot for the digital chain. CSVs: `results/separation/`. Now §IX-D of
+main_v2.tex.
