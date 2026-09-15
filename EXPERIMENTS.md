@@ -957,3 +957,14 @@ End-to-end System A, random init, snr fixed 100 dB, C=128: best val **88.0**
 < RESISC45 +4.4 (88.0 vs 92.4) — the pretrained prior matters more as the
 task gets finer-grained. Ckpt:
 `nopretrain_A_resisc45_C128_beta0.01_conv_se_gap_scratchinf.pt`.
+
+## 30. Test-split confirmation (2026-09-14) — final_test populated
+
+All champion checkpoints swept on the held-out TEST split
+(`run_final_test_sweeps.sh` → `results/final_test/`). System A test vs val
+at ∞: EuroSAT 96.7/97.0, RadioML 94.2/94.4, RESISC45 92.0/92.4 (ext 91.3/91.8),
+CIFAR combo 88.8/89.4 (ceiling 88.9/89.9), ImageNette 84.9/83.7 (test HIGHER);
+−20 dB: CIFAR 86.7/87.5, EuroSAT 94.9/95.0, RESISC45ext 37.8/37.5, RadioML
+46.0/47.1. Honest System B: EuroSAT 95.2/95.2, RadioML 87.9/88.3, RESISC45
+85.3/87.6 (largest deviation, −2.3 pp). Conclusion: no val overfitting of
+consequence; A within 1.2 pp everywhere.
