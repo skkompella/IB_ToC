@@ -106,27 +106,25 @@ def rate_points(name, snr_key):
 
 
 def fig_rate_accuracy():
-    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.5), sharex=True)
-    for ax, snr_key, title in ((axes[0], 25.0, r"$\infty$-SNR"),
-                               (axes[1], -10.0, r"$-10$ dB")):
-        for c, name in zip(COLORS, DS):
-            R, acc = rate_points(name, snr_key)
-            ax.semilogx(R, acc, "o-", color=c, ms=5, lw=1.8, label=name)
-        if snr_key == 25.0:  # honest System B champion points
-            for c, name in zip(COLORS, DS):
-                bdir, bcsv, bC = B_DIRS[name]
-                snr, acc = read_curve(os.path.join(RESULTS, "tier1", bdir, bcsv))
-                Rb = DS[name]["ksym"] * bC / DS[name]["ndim"]
-                ax.plot(Rb, acc[snr.index(25.0)], "s", color=c, ms=9,
-                        mfc="none", mew=2)
-            ax.plot([], [], "s", color="gray", ms=9, mfc="none", mew=2,
-                    label="System B (honest)")
-        ax.set_title(title)
-        ax.set_xlabel(r"Bandwidth ratio $R = k/n$")
-        ax.grid(alpha=0.3, which="both")
-    axes[0].set_ylabel("Top-1 accuracy (val, %)")
-    handles, labels = axes[0].get_legend_handles_labels()
-    axes[1].legend(handles, labels, loc="lower right", framealpha=0.9)
+    """Single panel: accuracy vs bandwidth ratio at -10 dB, with honest
+    System B points."""
+    fig, ax = plt.subplots(figsize=(5.2, 3.6))
+    for c, name in zip(COLORS, DS):
+        R, acc = rate_points(name, -10.0)
+        ax.semilogx(R, acc, "o-", color=c, ms=5, lw=1.8, label=name)
+    for c, name in zip(COLORS, DS):
+        bdir, bcsv, bC = B_DIRS[name]
+        snr, acc = read_curve(os.path.join(RESULTS, "tier1", bdir, bcsv))
+        Rb = DS[name]["ksym"] * bC / DS[name]["ndim"]
+        ax.plot(Rb, acc[snr.index(-10.0)], "s", color=c, ms=9,
+                mfc="none", mew=2)
+    ax.plot([], [], "s", color="gray", ms=9, mfc="none", mew=2,
+            label="System B (honest)")
+    ax.set_title(r"$-10$ dB channel SNR")
+    ax.set_xlabel(r"Bandwidth ratio $R = k/n$")
+    ax.set_ylabel("Top-1 accuracy (val, %)")
+    ax.grid(alpha=0.3, which="both")
+    ax.legend(loc="lower left", framealpha=0.9)
     fig.tight_layout()
     for ext in ("pdf", "png"):
         fig.savefig(os.path.join(PLOTS, f"fig_icc_rate_accuracy.{ext}"),
@@ -134,15 +132,53 @@ def fig_rate_accuracy():
     plt.close(fig)
 
 
+def fig_acc_vs_C_m3db():
+    """One combined graph: accuracy vs bottleneck width C at -3 dB channel
+    SNR, three C levels per dataset."""
+    fig, ax = plt.subplots(figsize=(5.2, 3.4))
+    for c, (name, d) in zip(COLORS, DS.items()):
+        Cs, accs = [], []
+        for C in d["Cs"]:
+            snr, acc = read_curve(a_csv(name, C))
+            Cs.append(C)
+            accs.append(acc[snr.index(-3.0)])
+        ax.semilogx(Cs, accs, "o-", color=c, ms=6, lw=1.8, base=2,
+                    label=name)
+        ax.axhline(d["teacher"], ls=":", color=c, lw=1.0, alpha=0.6)
+    ax.set_xticks([4, 8, 16, 32, 64, 128])
+    ax.set_xticklabels(["4", "8", "16", "32", "64", "128"])
+    ax.set_title("Accuracy vs. bottleneck width at $-3$ dB channel SNR")
+    ax.set_xlabel(r"Bottleneck width $C$")
+    ax.set_ylabel("Top-1 accuracy (val, %)")
+    ax.grid(alpha=0.3, which="both")
+    ax.legend(loc="lower right", framealpha=0.9)
+    fig.tight_layout()
+    for ext in ("pdf", "png"):
+        fig.savefig(os.path.join(PLOTS, f"fig_icc_acc_vs_C_m3db.{ext}"),
+                    dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+
 def fig_systemB():
-    fig, ax = plt.subplots(figsize=(5.2, 3.6))
-    for c, name in zip(COLORS, DS):
-        bdir, bcsv, bC = B_DIRS[name]
-        snr, acc = read_curve(os.path.join(RESULTS, "tier1", bdir, bcsv))
+    """System A vs System B, all four datasets with B results (CIFAR-10's B
+    is the legacy jointly-trained run — caveat in caption)."""
+    fig, ax = plt.subplots(figsize=(5.4, 3.8))
+    entries = list(zip(COLORS, DS.keys())) + [("#8172B3", "CIFAR-10")]
+    for c, name in entries:
+        if name == "CIFAR-10":
+            bpath = os.path.join(RESULTS, "eval_B_C128_beta0.01_lam1.0_val.csv")
+            apath = os.path.join(RESULTS, "tier1", "kd1.0T4_snrext20",
+                                 "eval_A_C128_beta0.01_val.csv")
+            bC = 128
+        else:
+            bdir, bcsv, bC = B_DIRS[name]
+            bpath = os.path.join(RESULTS, "tier1", bdir, bcsv)
+            Ca = 128 if name != "RadioML" else 32
+            apath = a_csv(name, Ca)
+        snr, acc = read_curve(bpath)
         ax.plot(snr, acc, "s-", color=c, ms=4, lw=1.8,
                 label=f"{name} B ($C{{=}}{bC}$)")
-        Ca = 128 if name != "RadioML" else 32
-        asnr, aacc = read_curve(a_csv(name, Ca))
+        asnr, aacc = read_curve(apath)
         ax.plot(asnr, aacc, "--", color=c, lw=1.2, alpha=0.7)
     ax.plot([], [], "--", color="gray", lw=1.2, label="System A (ref)")
     ax.set_xlabel("Channel SNR (dB)")
@@ -200,6 +236,7 @@ def fig_recon_eurosat():
 
 if __name__ == "__main__":
     fig_acc_vs_snr()
+    fig_acc_vs_C_m3db()
     fig_rate_accuracy()
     fig_systemB()
     fig_recon_eurosat()
