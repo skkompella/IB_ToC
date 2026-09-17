@@ -989,3 +989,15 @@ bitstream (528 bits) — reconstruction-first is inexpressible there;
 (iv) practical MODCODs floor at −10 dB (DVB-S2X), making sub-−10 comparisons
 moot for the digital chain. CSVs: `results/separation/`. Now §IX-D of
 main_v2.tex.
+
+## 32. Lossless-compression baseline (2026-09-16)
+
+WebP-lossless / PNG over 2,048 val images (scratchpad lossless_rate.py),
+capacity-achieving transmission as in §31. Lossless delivery = bit-exact =
+clean-ceiling accuracy (98.4/95.1), i.e. +1.3/+2.7 pp over our champions —
+at a cost: WebP-ll avg 37.9 kbits (EuroSAT) / 151.7 kbits (RESISC45) →
+symbol multiples vs ours (2048/8192): 2.8x @20 dB, 5.4x @10, 18.5x @0,
+135x @−10, ~1,290x @−20. Rate saved by the task latent: 64% @20 dB,
+94.6% @0, >99.2% below −10. PNG ~35% worse than WebP-ll throughout.
+RadioML analytic: 16-bit IQ = 32,768 bits/frame (noise-like, ~incompressible
+losslessly) → ~10x our 512-sym champion @20 dB, ~460x @−10.
