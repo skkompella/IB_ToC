@@ -1,0 +1,10 @@
+snr_db,modcod,quality_mode,delivered_frac,accuracy
+-20,none (below VL-SNR floor),-,0.0000,0.022222
+-10,none (below VL-SNR floor),-,0.0000,0.022222
+-3,BPSK 1/3 (VL),1,0.0195,0.039366
+0,QPSK 2/5,1,0.3389,0.206098
+1,QPSK 1/2,1,0.5215,0.298720
+3,QPSK 3/5,1,0.6934,0.384744
+5,QPSK 3/4,1,0.8525,0.504253
+10,16APSK 2/3,20,0.9961,0.791102
+20,256APSK 3/4,70,1.0000,0.928711

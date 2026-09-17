@@ -1001,3 +1001,30 @@ symbol multiples vs ours (2048/8192): 2.8x @20 dB, 5.4x @10, 18.5x @0,
 94.6% @0, >99.2% below −10. PNG ~35% worse than WebP-ll throughout.
 RadioML analytic: 16-bit IQ = 32,768 bits/frame (noise-like, ~incompressible
 losslessly) → ~10x our 512-sym champion @20 dB, ~460x @−10.
+
+## 33. Practical separated-stack simulation (2026-09-16)
+
+`eval/practical_separation.py`: adaptive WebP source coding + DVB-S2X ACM
+(MODCOD threshold model per EN 302 307-1/-2, VL-SNR floor −9.9 dB Es/N0;
+per-image best-fit quality; undelivered images score chance). MATCHED symbol
+budgets vs System A champions, 1,024 val images:
+
+| SNR (dB) | −20 | −10 | −3 | 0 | 3 | 5 | 10 | 20 |
+|---|---|---|---|---|---|---|---|---|
+| EuroSAT ours (2048 sym)      | 95.0 | 96.9 | 97.0 | 97.1 | 97.0 | 97.0 | 97.1 | 97.1 |
+| EuroSAT practical (2048)     | 10.0 | 10.0 | 10.0 | 17.6 | 24.5 | 37.7 | 64.1 | 84.4 |
+| EuroSAT practical (4x, 8192) | 10.0 | 10.0 | 30.2 | 68.4 | 77.9 | 84.5 | 94.8 | 97.8 |
+| RESISC45 ours (8192 sym)     | 37.5 | 91.4 | 92.3 | 92.4 | 92.4 | 92.3 | 92.5 | 92.5 |
+| RESISC45 practical (8192)    | 2.2  | 2.2  | 3.9  | 20.6 | 38.5 | 50.4 | 79.1 | 92.9 |
+
+Findings: (i) at matched budget the deployed-architecture stack NEVER matches
+the task-oriented system on EuroSAT at any SNR (84.4 vs 97.1 even at +20 dB —
+256APSK 3/4 affords only ~6 kbits → WebP q85); RESISC45 reaches parity only
+at +20 dB; (ii) below −3 dB the stack delivers nothing (no MODCOD closes /
+no legal bitstream fits) where ours holds 91-97%; (iii) even 4x the symbol
+budget leaves the stack behind everywhere at/below +10 dB (68.4 vs 97.1 at
+0 dB) — it overtakes only at +20 dB with 4x resources; (iv) failure modes
+split: SNR-side (MODCOD floor) and rate-side (bit budget forces q=1 or
+non-delivery). Complements §31 (capacity bound) with the practical ACM
+answer. CSVs: results/separation/*_practical_b*.csv. Not yet in the paper
+(per user instruction, no paper edits without explicit request).
