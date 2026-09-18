@@ -1,11 +1,13 @@
 """Separation (reconstruct-first digital) baseline vs the task-oriented latent.
 
 The canonical deep-JSCC comparison: source codec (JPEG / WebP) + an IDEALIZED
-capacity-achieving channel code vs our k = C*H_z*W_z channel symbols. The
-digital chain is granted Shannon-limit transmission — at channel SNR gamma it
-moves log2(1+gamma) bits per (real) channel symbol, error-free. So a source
-compressed to B bits costs k_digital = B / log2(1+gamma) symbols; below the
-codec's minimum emittable size the chain cannot transmit an image at all.
+capacity-achieving channel code vs our k = C*H_z*W_z REAL channel symbols. The
+digital chain is granted Shannon-limit transmission: pairing real coefficients
+as I/Q, k real uses form k/2 complex symbols with Es/N0 numerically equal to
+our per-real-symbol SNR gamma, so the chain moves log2(1+gamma) bits per
+COMPLEX use = 0.5*log2(1+gamma) bits per real use, error-free. A source
+compressed to B bits costs k_digital = 2B / log2(1+gamma) real symbols; below
+the codec's minimum emittable size the chain cannot transmit an image at all.
 
 For each dataset's val split:
   1. encode every image at a ladder of codec qualities (in-memory, PIL),
@@ -110,13 +112,15 @@ def main():
     print(f"\nSaved {csv_path}")
 
     # symbol costs under capacity-achieving transmission
-    print("\nSymbols needed at capacity (avg_bits / log2(1+snr)):")
+    print("\nReal symbols needed at capacity (2 * avg_bits / log2(1+snr)):")
     hdr = "codec q    acc% " + "".join(f"{s:>10d}dB" for s in SNR_GRID_DB)
     print(hdr)
     for r in rows:
         cells = []
         for s in SNR_GRID_DB:
-            cap = math.log2(1 + 10 ** (s / 10.0))  # bits per real symbol
+            # 0.5*log2(1+gamma) bits per REAL channel use (log2(1+gamma) per
+            # complex use; Es/N0 of the paired complex symbol equals gamma)
+            cap = 0.5 * math.log2(1 + 10 ** (s / 10.0))
             cells.append(f"{r['avg_bits']/cap:10.0f}  ")
         print(f"{r['codec'][:4]} {r['quality']:3d} {100*r['accuracy']:5.1f} "
               + "".join(cells))

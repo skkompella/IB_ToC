@@ -1028,3 +1028,31 @@ split: SNR-side (MODCOD floor) and rate-side (bit budget forces q=1 or
 non-delivery). Complements §31 (capacity bound) with the practical ACM
 answer. CSVs: results/separation/*_practical_b*.csv. Not yet in the paper
 (per user instruction, no paper edits without explicit request).
+
+## 34. Capacity-accounting correction for the separation baselines (2026-09-18)
+
+User-flagged inconsistency: §III of the paper counts REAL channel uses, but
+`eval/separation_baseline.py` charged the idealized digital chain
+log2(1+γ) bits per REAL symbol — that is the COMPLEX-channel capacity, a 2x
+overcredit to the baseline. Consistent convention (now in the code): k
+unit-power real coefficients pair into k/2 complex symbols whose Es/N0 equals
+the per-real-symbol γ numerically, so the chain moves 0.5·log2(1+γ) bits per
+real use; k_digital = 2B/log2(1+γ). `eval/practical_separation.py` (§33) was
+already consistent ((k/2)·η, η per complex symbol) — Table VI unchanged.
+
+Corrected §31 table (real symbols to match champion accuracy; bits and
+accuracies unchanged, conversion doubled):
+
+| Match | 20 dB | 10 | 0 | −10 | −20 | ours |
+|---|---|---|---|---|---|---|
+| EuroSAT ≥97%  | 3.5k | 6.8k | 23.5k | 171k | 1.64M | **2048** |
+| RESISC45 ≥92% | 5.8k | 11.1k | 38.5k | 280k | 2.69M | **8192** |
+
+Ratios: 4.7–11.5x at 0 dB, 34–83x at −10, 328–799x at −20. At +20 dB the
+claim splits: chain still cheaper on RESISC45 (0.7x) but now 1.7x ours on
+EuroSAT. 64-symbol example: 20 dB link carries 213 bits (was 426), still <
+528-bit smallest WebP stream. §32 lossless multiples double likewise:
+WebP-ll 5.6x @20 dB … ~2,580x @−20; RadioML analytic ~19x @20, ~930x @−10.
+Paper (main_v3.tex) Table V, §VII-A sentences, and abstract ratios updated;
+correction favors the task-oriented system everywhere except the EuroSAT
++20 dB point, where it flips against the baseline.
