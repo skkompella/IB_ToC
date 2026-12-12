@@ -35,6 +35,12 @@ Companion scenarios:
     python3 runtime/leo_demo.py --jam_window 240 360 --jam_depth_db 15 \\
         --fig_path results/plots/fig_leo_pass_demo_jam.png
 
+Digital baseline over the same pass (per-image WebP at the best quality that
+fits the step's capacity bit budget, classified by the clean-input teacher):
+    python3 runtime/leo_demo.py --split test --digital \
+        --scenario_tag B512_z-8.0dB_test_digital \
+        --fig_path results/plots/fig_leo_pass_demo_test_digital.png
+
 Re-render the figure from an existing pass CSV (no GPU / no inference):
     python3 runtime/leo_demo.py --replot results/leo_pass/leo_pass_B512_z-8.0dB.csv
 """
@@ -71,6 +77,7 @@ plt.rcParams.update({
     "xtick.labelsize": 14,
     "ytick.labelsize": 14,
     "legend.fontsize": 13,
+    "pdf.fonttype": 42,   # embed TrueType outlines, not Type 3 bitmap (IEEE PDF eXpress requirement)
 })
 
 R_EARTH_KM = 6371.0
@@ -184,6 +191,17 @@ def build_args():
     p.add_argument("--fig_path",
                    default=os.path.join(_ROOT, "results", "plots",
                                         "fig_leo_pass_demo.png"))
+    p.add_argument("--digital", action="store_true",
+                   help="also run the separated digital baseline each step: "
+                        "per-image WebP at the highest quality whose bit count "
+                        "fits the step's channel budget, decoded and classified "
+                        "by the clean-input teacher; undelivered images score "
+                        "chance (eval/practical_separation.py accounting)")
+    p.add_argument("--digital_channel", choices=["capacity", "dvbs2x"],
+                   default="capacity",
+                   help="bits per real channel use for --digital: ideal "
+                        "0.5*log2(1+snr) (capacity) or the DVB-S2X ACM "
+                        "threshold model (dvbs2x)")
     p.add_argument("--replot", default=None,
                    help="path to an existing pass CSV: skip inference and "
                         "re-render the figure only")
@@ -206,6 +224,114 @@ def _acc_over_batches(step_batches, run_fn):
     return correct / n if n else float("nan")
 
 
+# ── Digital (separated) baseline over the pass ───────────────────────────────
+
+def digital_bit_budget(B_avail, snr_db, channel="capacity"):
+    """Bits deliverable in B_avail real channel uses at snr_db.
+
+    capacity: 0.5*log2(1+snr) bits per real use (ideal code).
+    dvbs2x:   spectral efficiency of the highest DVB-S2X MODCOD whose
+              threshold <= snr_db, over B_avail/2 complex symbols; 0 if none.
+    """
+    if channel == "capacity":
+        return 0.5 * B_avail * math.log2(1.0 + 10.0 ** (snr_db / 10.0))
+    from eval.practical_separation import pick_modcod
+    mc = pick_modcod(snr_db)
+    return 0.0 if mc is None else (B_avail / 2.0) * mc[2]
+
+
+def pick_encoding(ladder, bit_budget):
+    """Best (q, nbits, data) from a per-image ladder that fits, else None.
+
+    Prefers lossless, then the largest stream (= highest lossy quality).
+    """
+    fit = [e for e in ladder if e[1] <= bit_budget]
+    if not fit:
+        return None
+    return max(fit, key=lambda e: (e[0] == "lossless", e[1]))
+
+
+class DigitalBaseline:
+    """Per-image WebP ladder + clean-input teacher, evaluated per pass step."""
+
+    def __init__(self, dataset, batches, device, channel="capacity"):
+        from eval.practical_separation import (
+            QUALITIES, TEACHERS, t2p, p2t)
+        from models.classifier import build_classifier_B
+        from data.registry import DATASET_META
+        import io
+        from PIL import Image
+        if dataset not in TEACHERS:
+            raise ValueError(f"--digital needs a teacher for {dataset}; "
+                             f"available: {sorted(TEACHERS)}")
+        self.channel = channel
+        self.device = device
+        self._p2t, self._Image, self._io = p2t, Image, io
+        n_cls = DATASET_META[dataset]["num_classes"]
+        self.chance = 1.0 / n_cls
+        self.teacher = build_classifier_B(num_classes=n_cls,
+                                          pretrained=False).to(device)
+        st = torch.load(os.path.join(_ROOT, TEACHERS[dataset]),
+                        map_location=device, weights_only=True)
+        self.teacher.load_state_dict(st["state_dict"])
+        self.teacher.eval()
+        # Encode every image once at the full quality ladder.
+        self.ladders = []   # one list per batch: [[(q, nbits, bytes), ...], ...]
+        q95_bits, min_bits = [], []
+        for x, _ in batches:
+            rows = []
+            for img in x:
+                pil = t2p(img)
+                row = []
+                for q in QUALITIES:
+                    b = io.BytesIO()
+                    if q == "lossless":
+                        pil.save(b, format="WEBP", lossless=True, quality=100)
+                    else:
+                        pil.save(b, format="WEBP", quality=q)
+                    row.append((q, b.getbuffer().nbytes * 8, b.getvalue()))
+                rows.append(row)
+                q95_bits.append([e[1] for e in row if e[0] == 95][0])
+                min_bits.append(min(e[1] for e in row))
+            self.ladders.append(rows)
+        self.q95_avg_bits = float(np.mean(q95_bits))
+        self.min_bits = int(min(min_bits))
+
+    def step(self, step_batch_ids, batches, B_avail, snr_db):
+        """Evaluate one pass step. Returns a dict of CSV fields."""
+        budget = digital_bit_budget(B_avail, snr_db, self.channel)
+        hits, n_del, n_img, used_q = 0, 0, 0, []
+        for bi in step_batch_ids:
+            _, y = batches[bi]
+            recons, idx = [], []
+            for i, ladder in enumerate(self.ladders[bi]):
+                e = pick_encoding(ladder, budget)
+                if e is None:
+                    continue
+                im = self._Image.open(self._io.BytesIO(e[2]))
+                im.load()
+                recons.append(self._p2t(im))
+                idx.append(i)
+                used_q.append(e[0])
+            n_img += int(y.numel())
+            n_del += len(recons)
+            if recons:
+                with torch.no_grad():
+                    xr = torch.stack(recons).to(self.device)
+                    yr = y[torch.tensor(idx)].to(self.device)
+                    hits += int((self.teacher(xr).argmax(1) == yr).sum().item())
+        acc = (hits + (n_img - n_del) * self.chance) / n_img if n_img else float("nan")
+        qmode = max(set(used_q), key=used_q.count) if used_q else ""
+        return {
+            "digital_bits": round(budget, 2),
+            "digital_delivered_frac": round(n_del / n_img, 6) if n_img else "",
+            "digital_q_mode": qmode,
+            "digital_acc": round(acc, 6),
+            # budget multiple needed to carry the 97%-quality (q=95) stream
+            "digital_x_to_q95": round(self.q95_avg_bits / budget, 1) if budget > 0 else "",
+        }
+
+
 def run_demo(args):
     from data.registry import get_loaders, dataset_slug  # heavy import, lazy
 
@@ -219,6 +345,14 @@ def run_demo(args):
     loader = val_dl if args.split == "val" else test_dl
     batches = [(x, y) for x, y in loader]
     n_images = sum(int(y.numel()) for _, y in batches)
+
+    digital = None
+    if args.digital:
+        digital = DigitalBaseline(args.dataset, batches, device,
+                                  channel=args.digital_channel)
+        print(f"digital baseline ({args.digital_channel}): WebP q=95 averages "
+              f"{digital.q95_avg_bits:.0f} bits/image on this split; smallest "
+              f"stream {digital.min_bits} bits")
 
     # Runtime pieces
     slug = dataset_slug(args.dataset)
@@ -253,8 +387,8 @@ def run_demo(args):
     rows = []
     for ti in range(n_steps):
         torch.manual_seed(args.seed + 1000 * ti)  # deterministic channel noise
-        step_batches = [batches[(ti * bps + j) % len(batches)]
-                        for j in range(bps)]
+        step_ids = [(ti * bps + j) % len(batches) for j in range(bps)]
+        step_batches = [batches[bi] for bi in step_ids]
         snr_t = float(snr[ti])
         row = {
             "t_s": float(t[ti]),
@@ -306,6 +440,9 @@ def run_demo(args):
             else:
                 row[f"fixedC{C}_acc"] = ""
 
+        if digital is not None:
+            row.update(digital.step(step_ids, batches, args.B_avail, snr_t))
+
         rows.append(row)
         ck_desc = (f"(C={row['ck_C']},K={row['ck_K']})"
                    if row["ck_C"] != "" else "infeasible")
@@ -317,7 +454,11 @@ def run_demo(args):
               f"elev={elev[ti]:4.1f}  snr={snr_t:6.1f} dB  "
               f"ck={ck_desc:>12} acc={ck_acc:>6}  |  "
               f"max-C(C={row['maxc_C']}) acc={mx_acc:>6}"
-              f"{'  [JAM]' if jam_mask[ti] else ''}")
+              + (f"  |  digital {row['digital_bits']:7.1f} bits "
+                 f"deliv={row['digital_delivered_frac'] * 100:5.1f}% "
+                 f"acc={row['digital_acc'] * 100:5.1f}%"
+                 if digital is not None else "")
+              + f"{'  [JAM]' if jam_mask[ti] else ''}")
 
     # Outputs
     tag = args.scenario_tag or (
@@ -375,27 +516,27 @@ def render_figure(rows, fixed_Cs, fig_path):
     h1, l1 = ax1.get_legend_handles_labels()
     h2, l2 = ax1b.get_legend_handles_labels()
     ax1.legend(h1 + h2, l1 + l2, loc="lower center")
-    ax1.set_title(f"LEO pass — 2-D link adaptation "
-                  f"(budget $B_{{avail}}$ = {B_avail} symbols/image)")
+    ax1.set_title(f"LEO pass, joint width and repetition selection "
+                  f"({B_avail} real channel uses per image)")
 
     # Panel 2 — selected operating point
     ck_C = _col(rows, "ck_C")
     ck_K = _col(rows, "ck_K")
     maxc_C = _col(rows, "maxc_C")
     ax2.step(t, maxc_C, where="mid", color="lightgray", linewidth=2,
-             label="1-D max-C: C")
+             label="Widest-fit: C")
     ax2.step(t, ck_C, where="mid", color="tab:blue", linewidth=2.5,
-             label="2-D policy: C")
+             label="Joint policy: C")
     ax2.set_yscale("log", base=2)
     ax2.set_yticks(list(SUPPORTED_C))
     ax2.yaxis.set_major_formatter(ScalarFormatter())
     ax2.yaxis.set_minor_formatter(NullFormatter())
-    ax2.set_ylabel("Bottleneck C")
+    ax2.set_ylabel("Width C")
     ax2.grid(True, alpha=0.3)
     shade_jam(ax2)
     ax2b = ax2.twinx()
     ax2b.step(t, ck_K, where="mid", color="tab:orange", linestyle="--",
-              linewidth=2, label="2-D policy: K")
+              linewidth=2, label="Joint policy: K")
     kvals = sorted(set(int(k) for k in ck_K if not math.isnan(k)))
     if kvals:
         ax2b.set_yticks(kvals)
@@ -407,9 +548,9 @@ def render_figure(rows, fixed_Cs, fig_path):
 
     # Panel 3 — measured accuracy
     ax3.plot(t, _col(rows, "ck_acc") * 100, color="tab:blue", linewidth=2.5,
-             marker="o", markersize=4, label="2-D policy (C, K)")
+             marker="o", markersize=4, label="Joint policy (C, K)")
     ax3.plot(t, _col(rows, "maxc_acc") * 100, color="tab:green", linewidth=1.8,
-             marker="s", markersize=4, label="1-D max-C (K=1)")
+             marker="s", markersize=4, label="Widest-fit (K=1)")
     fixed_colors = ["tab:red", "tab:purple", "tab:brown", "tab:pink"]
     for i, C in enumerate(fixed_Cs):
         acc = _col(rows, f"fixedC{C}_acc") * 100
@@ -420,6 +561,10 @@ def render_figure(rows, fixed_Cs, fig_path):
         ax3.plot(t, acc, color=fixed_colors[i % len(fixed_colors)],
                  linestyle="--", linewidth=1.5, marker=".", markersize=4,
                  label=label)
+    if "digital_acc" in rows[0]:
+        ax3.plot(t, _col(rows, "digital_acc") * 100, color="black",
+                 linestyle=":", linewidth=2, marker="x", markersize=4,
+                 label="Digital (WebP, ideal code)")
     ax3.set_ylabel("Top-1 accuracy (%)")
     ax3.set_xlabel("Time in pass (s)")
     ax3.grid(True, alpha=0.3)

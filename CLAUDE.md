@@ -1,5 +1,4 @@
 # Project: Information Bottleneck (IB) in Task-Oriented Communications
-
 **Researcher:** Srihari Kompella
 
 ---

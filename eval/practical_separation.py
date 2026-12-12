@@ -85,6 +85,11 @@ def main():
     p.add_argument("--budget", type=int, required=True,
                    help="real channel symbols per image (ours: k=16C or 64C)")
     p.add_argument("--n_images", type=int, default=1024)
+    p.add_argument("--split", choices=["val", "test"], default="val",
+                   help="evaluation split; test CSVs get a _test suffix")
+    p.add_argument("--channel", choices=["dvbs2x", "capacity"], default="dvbs2x",
+                   help="dvbs2x: ACM MODCOD threshold model; capacity: ideal "
+                        "code at 0.5*log2(1+snr) bits per real channel use")
     args = p.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -95,13 +100,14 @@ def main():
     teacher.load_state_dict(st["state_dict"])
     teacher.eval()
 
-    _, val_dl, _ = get_loaders(args.dataset, data_root="./data",
-                               batch_size=64, num_workers=0)
+    _, val_dl, test_dl = get_loaders(args.dataset, data_root="./data",
+                                     batch_size=64, num_workers=0)
+    eval_dl = val_dl if args.split == "val" else test_dl
 
     # Pass 1: encode every image at the full quality ladder once.
     encs, labels = [], []
     n = 0
-    for x, y in val_dl:
+    for x, y in eval_dl:
         for img, yi in zip(x, y):
             pil = t2p(img)
             row = []
@@ -125,7 +131,10 @@ def main():
     rows = []
     chance = 1.0 / n_cls
     for snr in SNRS:
-        mc = pick_modcod(snr)
+        if args.channel == "capacity":
+            mc = ("capacity", None, float(np.log2(1 + 10 ** (snr / 10))))
+        else:
+            mc = pick_modcod(snr)
         if mc is None:
             acc = chance
             rows.append((snr, "none (below VL-SNR floor)", "-", 0.0, acc))
@@ -160,7 +169,9 @@ def main():
               f"(mode q={qmode}) | acc {100*acc:5.1f}%")
 
     os.makedirs("results/separation", exist_ok=True)
-    out = f"results/separation/{args.dataset}_practical_b{args.budget}.csv"
+    tag = "practical" if args.channel == "dvbs2x" else "capacity"
+    sfx = "" if args.split == "val" else "_test"
+    out = f"results/separation/{args.dataset}_{tag}_b{args.budget}{sfx}.csv"
     with open(out, "w") as f:
         f.write("snr_db,modcod,quality_mode,delivered_frac,accuracy\n")
         for r in rows:

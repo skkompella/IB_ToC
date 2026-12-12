@@ -1,0 +1,10 @@
+snr_db,modcod,quality_mode,delivered_frac,accuracy
+-20,capacity,-,0.0000,0.100000
+-10,capacity,5,0.0303,0.123340
+-3,capacity,70,0.9814,0.596582
+0,capacity,85,1.0000,0.725586
+1,capacity,85,1.0000,0.765625
+3,capacity,85,1.0000,0.869141
+5,capacity,85,1.0000,0.926758
+10,capacity,95,1.0000,0.964844
+20,capacity,95,1.0000,0.977539

@@ -1056,3 +1056,123 @@ WebP-ll 5.6x @20 dB … ~2,580x @−20; RadioML analytic ~19x @20, ~930x @−10.
 Paper (main_v3.tex) Table V, §VII-A sentences, and abstract ratios updated;
 correction favors the task-oriented system everywhere except the EuroSAT
 +20 dB point, where it flips against the baseline.
+
+## 35. Idealized digital baseline at matched budget (2026-10-27)
+
+`eval/practical_separation.py --channel capacity` (new flag; default
+`dvbs2x` unchanged): same per-image adaptive WebP source coder as §33, but
+the bit budget is the real-AWGN capacity (k/2)·log2(1+γ) instead of a
+DVB-S2X MODCOD's (k/2)·η. 1,024 val images; undelivered images score chance.
+Replaces the §33 table in the paper (main_v5.tex Table `tab:digital`): one
+digital baseline, the one that upper-bounds every practical code.
+
+| SNR (dB) | −20 | −10 | −3 | 0 | 5 | 10 | 20 |
+|---|---|---|---|---|---|---|---|
+| EuroSAT digital (2048) | 10.0 | 10.0 | 16.0 | 19.0 | 54.3 | 70.5 | 87.3 |
+| EuroSAT digital (8192) | 10.0 | 12.5 | 60.8 | 73.6 | 91.9 | 96.8 | 97.8 |
+| RESISC45 digital (8192) | 2.2 | 2.2 | 9.4 | 30.4 | 68.8 | 86.7 | 93.5 |
+
+Findings: (i) at matched budget the capacity-charged chain is below the
+latent model at every SNR on EuroSAT (87.3 vs 97.1 at +20 dB; 19.0 vs 97.1
+at 0 dB, only 53% of images deliverable); (ii) RESISC45 parity only at
++20 dB (93.5 vs 92.5), 30.4 vs 92.4 at 0 dB; (iii) nothing delivered at
+−10 dB on either dataset vs >90% for the E20 latent models; (iv) 4x the
+EuroSAT budget reaches parity at +10 dB and above. Same picture as the
+DVB-S2X stack (§33), slightly kinder to digital at mid-SNR as expected.
+CSVs: `results/separation/*_capacity_b*.csv`; log
+`results/logs/capacity_baseline.log`.
+
+## 36. EuroSAT end-to-end (scratch-noisy) A, C=128 (2026-10-27)
+
+`run_scratch_noisy_queue.sh` job 1: random init, U(−10,20), no KD, C=128,
+150 ep, same recipe as the RadioML scratch-noisy run (§27). Best val
+**96.9%**; sweep −20: 88.8, −10: 96.9, −3: 96.9, 0: 96.7, ∞: 96.9.
+Two-stage champion: 97.1 / 96.9 (∞ / −10) → pretraining margin **+0.2%**
+at ∞, 0.0 at −10 dB (CIFAR-like tie; RadioML +1.7, RESISC45 +4.4). Note the
+scratch model's −20 dB (88.8) is below the two-stage E20 champion (95.0) but
+the scratch run trained with a −10 floor, so not a matched comparison.
+Fills the EuroSAT end-to-end cell of the paper's receiver table.
+CSV `results/tier1/eurosat_scratchnoisy_A/eval_A_eurosat_C128_beta0.01_val.csv`;
+ckpt `nopretrain_A_eurosat_C128_beta0.01_conv_se_gap_scratchnoisy.pt`.
+RESISC45 job 2 running.
+
+## 37. RESISC45 end-to-end (scratch-noisy) A, C=128 (2026-10-28)
+`run_scratch_noisy_queue.sh` job 2: `--no_pretrain`, U(−10,20), no KD,
+150 epochs, bs 32, tag `scratchnoisy`. Best val **89.2%**. Sweep (val %):
+−20: 7.1 | −10: 80.4 | −3: 88.6 | 0: 89.1 | 5: 89.0 | 10: 89.2 | 20: 89.2 | ∞: 89.2.
+Replaces the scratch-inf 88.0 (§29) in the paper's receiver table so all
+three end-to-end entries are trained under noise. Two-stage (92.4 / 89.6)
+leads by 3.2% noise-free and 9.2% at −10 dB. Pretraining margins, noise-free /
+−10 dB: EuroSAT 0.2 / 0.0, RadioML 1.7 / 1.8, RESISC45 3.2 / 9.2.
+CSV `results/tier1/resisc45_scratchnoisy_A/eval_A_resisc45_C128_beta0.01_val.csv`;
+ckpt `nopretrain_A_resisc45_C128_beta0.01_conv_se_gap_scratchnoisy.pt`.
+β-shock controls (`run_betashock_controls.sh`) relaunched 2026-10-28 after the
+wait loop matched its own launcher; EuroSAT then RadioML in progress.
+
+## 38. β-shock controls (2026-10-28) — EuroSAT: no effect
+`run_betashock_controls.sh`: champion recipes with constant β=0.01 from
+epoch 1 (no `--beta_warmup`). EuroSAT C=128 kd1.0T2_noshock: best val
+**97.1%**; sweep −20: 67.3 | −10: 96.9 | −3: 97.0 | 0: 96.8 | 10: 97.0 | ∞: 97.0.
+Champion with β-shock: 97.1 / 96.9 (∞ / −10). The schedule is not needed on
+EuroSAT; the CIFAR-10 result (68.5 → 89.3) does not transfer. RadioML C=32
+kd1.0T4_noshock running. CSV `results/tier1/eurosat_kd1.0T2_noshock/`.
+RadioML C=32 kd1.0T4_noshock (2026-10-28): best val **94.2%**; sweep −20: 21.3 |
+−10: 93.2 | −3: 94.0 | 0: 94.1 | 10: 94.2 | ∞: 94.2. Champion with β-shock:
+94.2 / 93.0 / 22.9 (∞ / −10 / −20). No effect on RadioML either. Conclusion:
+the β-shock schedule is not a contributor on the paper's datasets; the
+CIFAR-10 68.5 → 89.3 result is CIFAR-specific. CSV
+`results/tier1/radioml_kd1.0T4_noshock/`.
+
+## §39 — Test-split evaluation of every paper model (2026-10-29)
+
+Mentor comment: Tables I–III reported validation accuracy and the LEO policy
+is calibrated on validation curves. `run_test_split_eval.sh` re-ran every
+model that appears in main_v5.tex on the **test** split (no retraining;
+selection and the $A_C$ curves stay on val). Outputs: `results/final_test/<tag>/`
+(no `_val` suffix), `results/separation/*_capacity_b*_test.csv`,
+`results/leo_pass/leo_pass_B512_z-8.0dB_test.csv`, `results/plots/fig_leo_pass_demo_test.{png,pdf}`.
+`eval/practical_separation.py` gained `--split`.
+
+Val → test, selected (∞ / −10 / −20):
+- EuroSAT C128 base: 97.1/96.9/77.3 → 97.2/97.0/77.9; E20: 97.0/96.9/95.0 → 96.7/96.6/94.7
+- RESISC45 C128 base: 92.4/89.6/12.9 → 92.0/88.8/12.7; E20: 91.8/91.4/37.5 → 91.3/90.9/37.4
+- RadioML C32 base: 94.2/93.0/22.9 → 94.1/92.9/23.4; E20: 94.4/92.9/47.1 → 94.2/92.9/47.0; C8: 94.9/71.4/8.4 → 94.7/70.0/8.5
+- Scratch-noisy (∞/−10): EuroSAT 96.9/96.9 → 96.7/96.8; RESISC45 89.2/80.4 → 88.3/79.3; RadioML 92.5/91.2 → 92.4/91.3
+- System B frzdec (∞/−10): EuroSAT 95.2/80.3 → 95.2/81.8; RESISC45 87.6/42.2 → 85.3/41.1; RadioML 88.3/52.0 → 87.9/52.9
+- RadioML scratch-inf (∞/−10): 91.9/60.6 → 92.0/61.1 (noise-aware training adds +0.4 at ∞, +30.2 at −10 on test)
+- EuroSAT MRC at −20 dB (snrext15 ckpts): C4×16 86.5 → 87.4; C16×4 86.8 → 87.3; C64×1 (E20) 87.7 → 87.3
+- Capacity digital, EuroSAT 2048 at 0/20 dB: 19.0/87.3 → 18.0/87.9; 8192: 73.6/97.8 → 72.6/97.8; RESISC45 8192: 30.4/93.5 → 29.3/92.5
+- LEO B=512: joint 93.1 mean / 77.7 min → 93.3 / 80.1; widest-fit 92.6/73.0 → 92.6/74.2; fixed C=8 66.9 → 66.4. Same (C,K) choices.
+- Teacher test acc (from training logs): EuroSAT 98.3, RESISC45 94.7, RadioML 95.2.
+
+All shifts ≤1.5% except RESISC45 System B at ∞ (−2.3) and the LEO minimum
+(+2.4). No conclusion in the paper changes sign. Paper proposal: tmp.md #45.
+
+
+## §40 — Digital baseline over the LEO pass (2026-11-13)
+
+Question: the 216×/2,200× budget factors in VI-B were a bit-accounting
+calculation on the validation WebP ladder, not a run. `runtime/leo_demo.py`
+gained `--digital [--digital_channel capacity|dvbs2x]`: every image of the
+split is WebP-encoded once at the quality ladder of
+`eval/practical_separation.py`; at each pass step the capacity bit budget
+`0.5·B·log2(1+γ)` is applied per image, the best-fitting encoding is decoded
+and classified by the clean-input teacher, and undelivered images score
+chance. Unit tests in `tests/test_leo_pass.py`.
+
+Run (test split, EuroSAT, B=512, zenith −8 dB; ~2 min):
+`results/leo_pass/leo_pass_B512_z-8.0dB_test_digital.csv`,
+`results/plots/fig_leo_pass_demo_test_digital.{png,pdf}`,
+log `results/logs/leo_pass_test_digital.log`. Joint-policy and widest-fit
+columns are identical to the paper CSV (same seeds).
+
+- Bit budget per image over the pass: 5.3 bits (horizon, −18.4 dB) to 54.2
+  bits (zenith, −8 dB). Smallest WebP stream on the test split: 528 bits.
+- Delivered fraction 0.0% at every step → digital accuracy 10.0% (chance)
+  for the whole pass, against 93.3% mean / 80.1% minimum for the joint policy.
+- WebP q=95 (the 97% quality point) averages 11,787 bits/image on test
+  (11,744 on val). Budget multiple needed to carry it: 218× at zenith,
+  2,209× at the horizon (paper says 216× / 2,200× from the val ladder).
+  Proposal: tmp.md #53 (216 → 218; 2,200 unchanged).
+- DVB-S2X variant not run: its VL-SNR floor is −9.9 dB, above the whole
+  pass, so no MODCOD closes at any step (0 bits by construction).

@@ -221,3 +221,31 @@ def test_infer_ck_symbols_accounting():
     assert out["K"] == 8
     assert out["labels"].shape == (2,)
     assert out["feasible"] is True
+
+
+# ── Digital baseline helpers ─────────────────────────────────────────────────
+
+def test_digital_bit_budget_capacity():
+    from runtime.leo_demo import digital_bit_budget
+    # 0 dB: 0.5*log2(2) = 0.5 bit per real use
+    assert math.isclose(digital_bit_budget(512, 0.0), 256.0)
+    # -8 dB zenith at B=512: ~54 bits, far below the smallest WebP stream
+    assert 50 < digital_bit_budget(512, -8.0) < 60
+    assert digital_bit_budget(512, -40.0) > 0.0
+
+
+def test_digital_bit_budget_dvbs2x_floor():
+    from runtime.leo_demo import digital_bit_budget
+    assert digital_bit_budget(512, -20.0, "dvbs2x") == 0.0
+    assert digital_bit_budget(512, 0.0, "dvbs2x") > 0.0
+
+
+def test_pick_encoding_prefers_lossless_then_largest():
+    from runtime.leo_demo import pick_encoding
+    ladder = [(1, 600, b"a"), (50, 900, b"b"), (95, 1500, b"c"),
+              ("lossless", 1200, b"d")]
+    assert pick_encoding(ladder, 500) is None
+    assert pick_encoding(ladder, 700)[0] == 1
+    assert pick_encoding(ladder, 1000)[0] == 50
+    assert pick_encoding(ladder, 1300)[0] == "lossless"
+    assert pick_encoding(ladder, 2000)[0] == "lossless"

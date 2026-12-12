@@ -36,3 +36,13 @@ data/NWPU-RESISC45.zip
 data/eurosat/
 data/radioml/
 data/imagenette2-160.tgz
+
+# Private working material (kept locally, not published)
+docs/
+HANDOFF.md
+PAPER_HANDOFF.md
+imrovements.txt
+RESEARCH_ACCURACY_IMPROVEMENTS.md
+tmp.md
+*.docx
+hari-technical-writing-style.md
