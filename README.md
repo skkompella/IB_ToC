@@ -21,8 +21,8 @@ Two contributions are built here:
    current SNR and channel-use budget, with maximum-ratio combining at the
    receiver. No retraining when the link changes.
 
-The paper (`main_v6.tex` in the LaTeX project, 6 pages, IEEE conference
-format) reports results on three public datasets: EuroSAT, NWPU-RESISC45,
+The paper is included as [`main_v6.pdf`](main_v6.pdf) (6 pages, IEEE
+conference format). It reports results on three public datasets: EuroSAT, NWPU-RESISC45,
 and RadioML 2018.01A. CIFAR-10 and ImageNette were the development datasets
 and are still supported; MSTAR has loaders but no trained models.
 
@@ -145,7 +145,8 @@ IB_ToC/
     leo_pass/               Per-step LEO-pass CSVs
     plots/                  Figures (fig_icc_*.pdf, fig_leo_pass_demo*.pdf)
     logs/                   Queue logs and .done markers
-  run_*.sh                  Experiment queues (see "Experiment queues")
+  scripts/                  Experiment queues, run_*.sh (see "Experiment queues")
+  main_v6.pdf               The paper (IEEE conference format, 6 pages)
   utils/                    losses.py, metrics.py, visualization.py
 ```
 
@@ -275,7 +276,7 @@ python3 eval/aggregate_results.py
 python3 eval/plot_icc_figures.py        # fig_icc_*.pdf in results/plots/
 ```
 
-`run_test_split_eval.sh` re-runs every model that appears in the paper on the
+`scripts/run_test_split_eval.sh` re-runs every model that appears in the paper on the
 test split (sweeps, digital baselines, LEO pass) and is the source of
 `results/final_test/`.
 
@@ -387,21 +388,23 @@ development results remain in `CLAUDE.md`.
 ## Experiment queues
 
 Training and evaluation ran as shell queues with `.done` markers in
-`results/logs/`, so a queue can be paused (`pause_tier1.sh`, or touch
-`results/PAUSE`) and resumed by re-running it. The ones behind the paper:
+`results/logs/`, so a queue can be paused (`scripts/pause_tier1.sh`, or touch
+`results/PAUSE`) and resumed by re-running it. All queues live in `scripts/` and are run from the
+repository root, for example `./scripts/run_eurosat_trial.sh`. The ones behind
+the paper:
 
 | Script | Purpose |
 |---|---|
-| `run_eurosat_trial.sh`, `run_resisc45_trial.sh`, `run_radioml_trial.sh` | teacher, Stage 1, Stage 3, sweep for a new dataset |
-| `run_eurosat_rate_sweep.sh`, `run_resisc45_rate_sweep.sh`, `run_radioml_rate_sweep.sh` | width library `C in {4..128}` |
-| `run_snrext_floors.sh` | `-15` / `-20` dB training floors |
-| `run_resisc45_auxT4.sh`, `run_resisc45_mixraswa.sh` | RESISC45 recipe upgrades |
-| `run_systemB_matrix.sh`, `run_*_systemB*.sh` | System B (frozen decoder) |
-| `run_scratch_noisy_queue.sh`, `run_*_scratch*.sh` | end-to-end baselines |
-| `run_betashock_controls.sh` | KL-schedule ablation |
-| `run_final_test_sweeps.sh`, `run_test_split_eval.sh` | test-split evaluation |
-| `run_tier{1,2,3,4}_queue.sh`, `run_*_queue_A.sh` | CIFAR-10 development campaigns |
-| `status_experiments.sh` | one-shot status of all queues |
+| `scripts/run_eurosat_trial.sh`, `scripts/run_resisc45_trial.sh`, `scripts/run_radioml_trial.sh` | teacher, Stage 1, Stage 3, sweep for a new dataset |
+| `scripts/run_eurosat_rate_sweep.sh`, `scripts/run_resisc45_rate_sweep.sh`, `scripts/run_radioml_rate_sweep.sh` | width library `C in {4..128}` |
+| `scripts/run_snrext_floors.sh` | `-15` / `-20` dB training floors |
+| `run_resisc45_auxT4.sh`, `scripts/run_resisc45_mixraswa.sh` | RESISC45 recipe upgrades |
+| `run_systemB_matrix.sh`, `scripts/run_*_systemB*.sh` | System B (frozen decoder) |
+| `scripts/run_scratch_noisy_queue.sh`, `scripts/run_*_scratch*.sh` | end-to-end baselines |
+| `scripts/run_betashock_controls.sh` | KL-schedule ablation |
+| `scripts/run_final_test_sweeps.sh`, `scripts/run_test_split_eval.sh` | test-split evaluation |
+| `scripts/run_tier{1,2,3,4}_queue.sh`, `scripts/run_*_queue_A.sh` | CIFAR-10 development campaigns |
+| `scripts/status_experiments.sh` | one-shot status of all queues |
 
 Follow a running queue with `tail -f results/logs/<name>.log`.
 

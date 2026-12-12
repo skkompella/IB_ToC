@@ -10,14 +10,14 @@ Machine-readable results: `results/leaderboard.{md,csv}` (regenerate with
 (i) the ∞-SNR ceiling (baseline 89.3% at C=128; references: JFS end-to-end
 90.0%, clean ResNet-18 upper bound 91.8%), (ii) low-SNR robustness (−20…−10 dB),
 (iii) the small-C low-rate points. All selection on the **val split** (10k);
-test split is reserved for the final paper table via `run_final_test_eval.sh`.
+test split is reserved for the final paper table via `scripts/run_final_test_eval.sh`.
 
 **Status at last update (2026-08-15):** Tiers 1–3 complete (all 8 Tier-3 jobs
 done + swept). Campaign max: **kd1.0T2 @ C=128 → 89.92% ∞-SNR** — KD tuning
 saturated just under the 90% mark (finding 7 confirmed). Winners manifest
 re-derived (§6). Tier 4 (§9) implements the next levers from deep-research
 round 2: task-aware Stage-1 pretraining (confirmed recipe), SWA, KD-SNR gate,
-no-LS teacher. Check with `./status_experiments.sh`.
+no-LS teacher. Check with `scripts/status_experiments.sh`.
 
 ---
 
@@ -86,10 +86,10 @@ the ceiling, extended SNR for the noise floor. **KD tuning** (Tier 3):
 
 | Tier | Queue script | Jobs | Status |
 |---|---|---|---|
-| 1 | `run_tier1_queue.sh` | E1@C4,C8 · E2@C128 · E3@C4,C128 · E4@C4 | DONE |
-| 2 | `run_tier2_queue.sh` | E2+E1@C128 · E2@C4,8,16,32,64 · E1(−15)@C4 | DONE |
-| 3 | `run_tier3_queue.sh` | combo@C16(−15),C64,C32(−20),C8(−15),C4(−15),C16(−20) · kd0.5T4@C128 · kd1.0T2@C128 | DONE |
-| 4 | `run_tier4_queue.sh` | swa@C128 · aux-CE pretrain+joint@C4,C8,C128 · noLS-teacher KD@C128 · KD-SNR-gate@C128 | ready (§9) |
+| 1 | `scripts/run_tier1_queue.sh` | E1@C4,C8 · E2@C128 · E3@C4,C128 · E4@C4 | DONE |
+| 2 | `scripts/run_tier2_queue.sh` | E2+E1@C128 · E2@C4,8,16,32,64 · E1(−15)@C4 | DONE |
+| 3 | `scripts/run_tier3_queue.sh` | combo@C16(−15),C64,C32(−20),C8(−15),C4(−15),C16(−20) · kd0.5T4@C128 · kd1.0T2@C128 | DONE |
+| 4 | `scripts/run_tier4_queue.sh` | swa@C128 · aux-CE pretrain+joint@C4,C8,C128 · noLS-teacher KD@C128 · KD-SNR-gate@C128 | ready (§9) |
 
 Floor rule for Tier-3 combos: −15 for C≤16, −20 for C≥32 (from finding 4);
 C=16 run both ways to locate the crossover.
@@ -204,7 +204,7 @@ alongside the combo winner.
 python3 eval/aggregate_results.py           # -> results/leaderboard.{md,csv} (Δ vs baseline)
 python3 eval/plot_experiment_figures.py     # -> results/plots/fig_acc_vs_snr_C*_experiments.png
 ./pause_tier1.sh                            # graceful pause at next epoch boundary (any tier)
-nohup ./run_tier3_queue.sh > results/logs/tier3_queue.log 2>&1 &   # resume (skips .done jobs)
+nohup ./scripts/run_tier3_queue.sh > results/logs/tier3_queue.log 2>&1 &   # resume (skips .done jobs)
 python3 -m pytest tests/ -q                 # 31 regression tests (CPU, ~3 s)
 python3 runtime/check_library.py --ckpt_tag kd1.0T4   # verify a family works in runtime/
 ./run_final_test_eval.sh                    # TEST-split sweeps of final_winners.txt (paper only)
@@ -262,7 +262,7 @@ CSV suffix `_K{K}`). Averages logits over K independent channel draws =
 repetition coding; uses K× bandwidth, so reported as a separate link-adaptive
 operating point, never mixed into headline curves.
 
-Queue (`run_tier4_queue.sh`, ranked cheapest-shot-at-90% first):
+Queue (`scripts/run_tier4_queue.sh`, ranked cheapest-shot-at-90% first):
 H1 swa@C128 (kd1.0T2+swa) → H2 aux-pretrain C4/C8/C128 → H3 aux-joint C4
 (snrext15), C8 (combo15), C128 (kd1.0T2+swa) → H4 noLS teacher → H5 kd-noLS
 @C128 → H6 kd-gate@C128 (combo20 + gate −10) → H7 SAM (optional, commented
@@ -272,7 +272,7 @@ out, 2× step cost).
 best-epoch 89.90 val; sweep ties kd1.0T2 at ∞ 89.92) — citable negative, weight
 averaging is absorbed by the cosine-annealed recipe. H2 aux-pretrains done for
 C4/C8/C128. Queue PAUSED before H3 for the ImageNette trial (resume:
-`rm -f results/PAUSE && nohup ./run_tier4_queue.sh > results/logs/tier4_queue.log 2>&1 &`).
+`rm -f results/PAUSE && nohup ./scripts/run_tier4_queue.sh > results/logs/tier4_queue.log 2>&1 &`).
 
 ## 10. ImageNette 128×128 trial (2026-08-16) — the pipeline scales
 
@@ -299,7 +299,7 @@ recipe retune (β/LR/epochs were CIFAR-tuned), more pretrain epochs.
 Artifacts: `checkpoints/{vae_imagenette_C128_pretrained,resnet18_imagenette_teacher,
 joint_nohead_A_imagenette_C128_beta0.01_conv_se_gap_kd1.0T2}.pt`,
 `results/tier1/imagenette_kd1.0T2/eval_A_imagenette_C128_beta0.01_val.csv`,
-runner `run_imagenette_trial.sh`, tests `tests/test_imagenette_scale.py`.
+runner `scripts/run_imagenette_trial.sh`, tests `tests/test_imagenette_scale.py`.
 
 ## 11. EuroSAT trial (2026-08-16) — headline result: 97.0% over the channel
 
@@ -308,7 +308,7 @@ seeded 70/15/15 split = 18,900/4,050/4,050). Runs the existing CIFAR-resolution
 configuration: **C=128, 4×4 latent = 1/6 compression** (0.5 latent dims/pixel).
 Same best recipe (betashock + kd1.0T2), teacher = ImageNet-pretrained ResNet-18
 on clean EuroSAT → **98.37% val (clean ceiling)**. Trial: teacher 2.5 min /
-pretrain 1.9 h / joint 1.0 h on the 4050 (`run_eurosat_trial.sh`).
+pretrain 1.9 h / joint 1.0 h on the 4050 (`scripts/run_eurosat_trial.sh`).
 
 | SNR (dB) | −20 | −10 | −3 | 0 | 1 | 3 | 5 | 10 | 20 | ∞ |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -328,7 +328,7 @@ reviewers' military-relevance criticism.
 Artifacts: `checkpoints/{vae_eurosat_C128_pretrained,resnet18_eurosat_teacher,
 joint_nohead_A_eurosat_C128_beta0.01_conv_se_gap_kd1.0T2}.pt`,
 `results/tier1/eurosat_kd1.0T2/eval_A_eurosat_C128_beta0.01_val.csv`,
-loader `data/eurosat.py`, runner `run_eurosat_trial.sh`.
+loader `data/eurosat.py`, runner `scripts/run_eurosat_trial.sh`.
 
 ### 11.1 Verification audit (2026-08-17) — result confirmed real
 
@@ -383,7 +383,7 @@ point). New EuroSAT winner (dominates the baseline; mean over sweep ~96.8 vs
 
 ### 11.3 Rate–accuracy sweep (2026-08-18) — C ∈ {4…128}, val split
 
-`run_eurosat_rate_sweep.sh`: per-C Stage-1 pretrain + joint (kd1.0T2 +
+`scripts/run_eurosat_rate_sweep.sh`: per-C Stage-1 pretrain + joint (kd1.0T2 +
 capacity-scaled floor: −15 for C≤16, −20 for C≥32, per CIFAR finding 4) +
 sweep. CSVs in `results/tier1/eurosat_kd1.0T2_snrext{15,20}/`.
 
@@ -553,7 +553,7 @@ Recipe as-is from the CIFAR winner (betashock + kd1.0T2), C=128 @ 128px
 (8×8 latent, R=1/6). Teacher = ImageNet-pretrained ResNet-18 fine-tuned on
 clean 128px RESISC45: **95.06% val (clean ceiling)**, 7 min. Stage-1 pretrain
 8.0 h (100 ep, PSNR 26.2 dB / SSIM 0.72); joint 4.3 h (150 ep) on the 4050
-(`run_resisc45_trial.sh`).
+(`scripts/run_resisc45_trial.sh`).
 
 | SNR (dB) | −20 | −10 | −3 | 0 | 1 | 3 | 5 | 10 | 20 | ∞ |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -570,7 +570,7 @@ Neumann et al. 18,900/6,300/6,300 (citable).
 Artifacts: `checkpoints/{vae_resisc45_C128_pretrained,resnet18_resisc45_teacher,
 joint_nohead_A_resisc45_C128_beta0.01_conv_se_gap_kd1.0T2}.pt`,
 `results/tier1/resisc45_kd1.0T2/eval_A_resisc45_C128_beta0.01_val.csv`,
-runner `run_resisc45_trial.sh`.
+runner `scripts/run_resisc45_trial.sh`.
 
 ## 15. RESISC45 aux-CE + KD T=4 (2026-09-01) — new winner: 90.8% ∞, 89.5% @ −10 dB
 
@@ -608,7 +608,7 @@ Regularization stack on top of §15 (aux-CE ckpt + kd T=4), attacking the
 image; KL term unchanged by construction) and `--randaugment` (opt-in loader
 kwarg, resisc45 only). `--swa` also on (SWA weights 92.29 lost narrowly to
 best per-epoch 92.38 — epoch weights kept). Joint-only run
-(`run_resisc45_mixraswa.sh`, tag `kd1.0T4auxconv_mixraswa`), ~5 h.
+(`scripts/run_resisc45_mixraswa.sh`, tag `kd1.0T4auxconv_mixraswa`), ~5 h.
 
 | SNR (dB) | −20 | −10 | −3 | 0 | 1 | 3 | 5 | 10 | 20 | ∞ |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -625,7 +625,7 @@ intact; (iv) landed at the top of the predicted 91.5–92 range. Tests:
 suite 70 pass. Artifacts:
 `checkpoints/joint_nohead_A_resisc45_C128_beta0.01_conv_se_gap_kd1.0T4auxconv_mixraswa.pt`,
 `results/tier1/resisc45_kd1.0T4auxconv_mixraswa/eval_A_resisc45_C128_beta0.01_val.csv`,
-runner `run_resisc45_mixraswa.sh`.
+runner `scripts/run_resisc45_mixraswa.sh`.
 
 ## 17. RadioML 2018.01A trial (2026-09-02) — first non-image modality: 94.2% ∞
 
@@ -659,13 +659,13 @@ contract),vae_radioml_C32_auxconv0.5_pretrained,
 joint_nohead_A_radioml_C32_beta0.01_conv_se_gap_kd1.0T4}.pt`,
 `results/tier1/radioml_kd1.0T4/eval_A_radioml_C32_beta0.01_val.csv`,
 `tests/test_radioml.py` (9 CPU tests; suite 79 pass), runner
-`run_radioml_trial.sh`.
+`scripts/run_radioml_trial.sh`.
 
 ## 18. RadioML rate sweep (2026-09-03) — flat rate–accuracy, monotone robustness
 
 C in {8,16,64} added around the §17 C=32 point (same full-stack recipe:
 aux-CE pretrain + betashock + kd1.0T4 + RF aug; shared 95.20% teacher;
-`run_radioml_rate_sweep.sh`, ~6 h/point). Val:
+`scripts/run_radioml_rate_sweep.sh`, ~6 h/point). Val:
 
 | C | R | k (sym) | −20 | −10 | −3 | 0 | ∞ |
 |---|---|---|---|---|---|---|---|
@@ -689,7 +689,7 @@ single-seed variance, caveat if plotted. CSVs:
 
 C in {8, 32} added around the §16 C=128 winner (same winner recipe per point:
 aux-CE pretrain + betashock + kd1.0T4 + mixup/RA/SWA; shared 95.06% teacher;
-`run_resisc45_rate_sweep.sh`, ~13 h/point; k = 64C symbols, R = C/768). Val:
+`scripts/run_resisc45_rate_sweep.sh`, ~13 h/point; k = 64C symbols, R = C/768). Val:
 
 | C | R | k (sym) | −20 | −10 | −3 | 0 | ∞ |
 |---|---|---|---|---|---|---|---|
@@ -712,7 +712,7 @@ Extend later with `C_LIST="4 16 64" ./run_resisc45_rate_sweep.sh`.
 
 ## 19b. RESISC45 rate sweep completed (2026-09-07) — full six-point curve
 
-C in {4, 16, 64} added (`C_LIST="4 16 64" run_resisc45_rate_sweep.sh`,
+C in {4, 16, 64} added (`C_LIST="4 16 64" scripts/run_resisc45_rate_sweep.sh`,
 winner recipe per point, shared teacher). Combined with §16/§19, val:
 
 | C | R | k (sym) | −20 | −10 | −3 | 0 | ∞ |
@@ -938,7 +938,7 @@ for RESISC45. CSV: `results/tier1/resisc45_systemB_frzdec/`.
 ## 28. snrext20 floors for the new datasets (2026-09-12)
 
 RESISC45 C=128 winner recipe + snr U(−20,20)
-(`run_snrext_floors.sh`, tag kd1.0T4auxconv_mixraswa_snrext20): −20: **37.5**
+(`scripts/run_snrext_floors.sh`, tag kd1.0T4auxconv_mixraswa_snrext20): −20: **37.5**
 (was 12.9, 2.9x, 17x chance), −10: **91.4** (+1.8), −3: 91.8, ∞: 91.8
 (−0.6 vs winner). Cliff removed; 45-class deep noise remains intrinsically
 harder than CIFAR/EuroSAT (87.5/95.0 at −20). RadioML C=32 + snrext20:
@@ -961,7 +961,7 @@ task gets finer-grained. Ckpt:
 ## 30. Test-split confirmation (2026-09-14) — final_test populated
 
 All champion checkpoints swept on the held-out TEST split
-(`run_final_test_sweeps.sh` → `results/final_test/`). System A test vs val
+(`scripts/run_final_test_sweeps.sh` → `results/final_test/`). System A test vs val
 at ∞: EuroSAT 96.7/97.0, RadioML 94.2/94.4, RESISC45 92.0/92.4 (ext 91.3/91.8),
 CIFAR combo 88.8/89.4 (ceiling 88.9/89.9), ImageNette 84.9/83.7 (test HIGHER);
 −20 dB: CIFAR 86.7/87.5, EuroSAT 94.9/95.0, RESISC45ext 37.8/37.5, RadioML
@@ -1084,7 +1084,7 @@ CSVs: `results/separation/*_capacity_b*.csv`; log
 
 ## 36. EuroSAT end-to-end (scratch-noisy) A, C=128 (2026-10-27)
 
-`run_scratch_noisy_queue.sh` job 1: random init, U(−10,20), no KD, C=128,
+`scripts/run_scratch_noisy_queue.sh` job 1: random init, U(−10,20), no KD, C=128,
 150 ep, same recipe as the RadioML scratch-noisy run (§27). Best val
 **96.9%**; sweep −20: 88.8, −10: 96.9, −3: 96.9, 0: 96.7, ∞: 96.9.
 Two-stage champion: 97.1 / 96.9 (∞ / −10) → pretraining margin **+0.2%**
@@ -1097,7 +1097,7 @@ ckpt `nopretrain_A_eurosat_C128_beta0.01_conv_se_gap_scratchnoisy.pt`.
 RESISC45 job 2 running.
 
 ## 37. RESISC45 end-to-end (scratch-noisy) A, C=128 (2026-10-28)
-`run_scratch_noisy_queue.sh` job 2: `--no_pretrain`, U(−10,20), no KD,
+`scripts/run_scratch_noisy_queue.sh` job 2: `--no_pretrain`, U(−10,20), no KD,
 150 epochs, bs 32, tag `scratchnoisy`. Best val **89.2%**. Sweep (val %):
 −20: 7.1 | −10: 80.4 | −3: 88.6 | 0: 89.1 | 5: 89.0 | 10: 89.2 | 20: 89.2 | ∞: 89.2.
 Replaces the scratch-inf 88.0 (§29) in the paper's receiver table so all
@@ -1106,11 +1106,11 @@ leads by 3.2% noise-free and 9.2% at −10 dB. Pretraining margins, noise-free /
 −10 dB: EuroSAT 0.2 / 0.0, RadioML 1.7 / 1.8, RESISC45 3.2 / 9.2.
 CSV `results/tier1/resisc45_scratchnoisy_A/eval_A_resisc45_C128_beta0.01_val.csv`;
 ckpt `nopretrain_A_resisc45_C128_beta0.01_conv_se_gap_scratchnoisy.pt`.
-β-shock controls (`run_betashock_controls.sh`) relaunched 2026-10-28 after the
+β-shock controls (`scripts/run_betashock_controls.sh`) relaunched 2026-10-28 after the
 wait loop matched its own launcher; EuroSAT then RadioML in progress.
 
 ## 38. β-shock controls (2026-10-28) — EuroSAT: no effect
-`run_betashock_controls.sh`: champion recipes with constant β=0.01 from
+`scripts/run_betashock_controls.sh`: champion recipes with constant β=0.01 from
 epoch 1 (no `--beta_warmup`). EuroSAT C=128 kd1.0T2_noshock: best val
 **97.1%**; sweep −20: 67.3 | −10: 96.9 | −3: 97.0 | 0: 96.8 | 10: 97.0 | ∞: 97.0.
 Champion with β-shock: 97.1 / 96.9 (∞ / −10). The schedule is not needed on
@@ -1126,7 +1126,7 @@ CIFAR-10 68.5 → 89.3 result is CIFAR-specific. CSV
 ## §39 — Test-split evaluation of every paper model (2026-10-29)
 
 Mentor comment: Tables I–III reported validation accuracy and the LEO policy
-is calibrated on validation curves. `run_test_split_eval.sh` re-ran every
+is calibrated on validation curves. `scripts/run_test_split_eval.sh` re-ran every
 model that appears in main_v5.tex on the **test** split (no retraining;
 selection and the $A_C$ curves stay on val). Outputs: `results/final_test/<tag>/`
 (no `_val` suffix), `results/separation/*_capacity_b*_test.csv`,

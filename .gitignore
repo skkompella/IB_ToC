@@ -46,3 +46,6 @@ RESEARCH_ACCURACY_IMPROVEMENTS.md
 tmp.md
 *.docx
 hari-technical-writing-style.md
+
+# The paper itself is tracked even though *.pdf is ignored
+!/main_v6.pdf
